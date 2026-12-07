@@ -2,7 +2,7 @@
 
 ## 项目概况
 - Flutter 个人记账应用：**离线优先、数据全部存本地 SQLite、无任何云端**；UI 全中文（`locale: zh_CN`）。
-- 当前版本 `1.0.6+7`（见 pubspec.yaml），支持 Android / iOS / macOS / Windows / Linux / Web 六端。
+- 当前版本 `1.0.7+8`（见 pubspec.yaml），支持 Android / iOS / macOS / Windows / Linux / Web 六端。
 - 技术栈：Dart SDK ^3.13.0、`provider` 状态管理、`sqflite`（+ `sqflite_common_ffi` / `sqflite_common_ffi_web`）、`fl_chart`、`intl`。`publish_to: none`，私有项目勿发布 pub.dev。
 - 唯一的网络能力是「检查更新」（`lib/services/update_service.dart`）：仅在用户开启自动检查或手动触发时请求 GitHub Releases API（`e69d8e/Cently`），不上传任何数据；自动检查默认关闭、每天最多一次，失败静默降级。除此之外不得新增任何联网行为。
 
@@ -10,7 +10,7 @@
 ```bash
 flutter pub get                                  # 安装依赖
 flutter analyze                                  # 静态分析（CI 门禁，需零告警）
-flutter test                                     # 全部测试（当前 104 项，CI 门禁）
+flutter test                                     # 全部测试（当前 122 项，CI 门禁）
 flutter test test/unit/transaction_provider_test.dart   # 单跑一个测试文件
 flutter run -d macos                             # 本地调试（也可 -d chrome 等）
 ```
@@ -18,8 +18,8 @@ flutter run -d macos                             # 本地调试（也可 -d chro
 - 发布（`release.yml`）：推送 `vX.Y.Z` 标签触发全平台构建矩阵，勿手动改版本号而不打标签。bump 版本号时需同步 `lib/services/update_service.dart` 里的兜底常量 `kFallbackAppVersion`（仅 PackageInfo 不可用时使用）。
 
 ## 架构分层（lib/）
-- 依赖方向：`models/` → `data/`（DatabaseHelper 单例 + DefaultData 预置数据）→ `providers/`（ChangeNotifier）→ `screens/` + `widgets/`；`theme/`、`utils/` 横切，`services/` 承载外部服务（目前仅 GitHub 检查更新）。UI 只经 provider 读写数据，**不得绕过 provider 直接操作 DB**。
-- `lib/data/database_helper.dart`：schema 当前 **version 6**。改表结构必须：① 递增 `version:`；② 在 `_onUpgradeDB` 追加 `if (oldVersion < N)` 迁移分支，禁止破坏性重建。
+- 依赖方向：`models/` → `data/`（DatabaseHelper 单例 + DefaultData 预置数据）→ `providers/`（ChangeNotifier）→ `screens/` + `widgets/`；`theme/`、`utils/` 横切，`services/` 承载本地领域服务（账单 CSV 解析、自动分类规则引擎）与外部服务（目前仅 GitHub 检查更新）。UI 只经 provider 读写数据，**不得绕过 provider 直接操作 DB**。
+- `lib/data/database_helper.dart`：schema 当前 **version 7**。改表结构必须：① 递增 `version:`；② 在 `_onUpgradeDB` 追加 `if (oldVersion < N)` 迁移分支，禁止破坏性重建。
 - 软删除模型：账单不物理删除，写 `deletedAt`（30 天回收站）。新增查询注意过滤 `isDeleted`，彻底删除仅回收站可触发。
 - 记录/分类 ID 一律用 `uuid` 生成。
 
