@@ -11,6 +11,7 @@ class TransactionRecord {
   final String? remark;
   final DateTime createdAt;
   final DateTime? deletedAt;
+  final String? externalId; // 第三方账单导入唯一指纹/单号，用于防重复导入
 
   TransactionRecord({
     required this.id,
@@ -23,6 +24,7 @@ class TransactionRecord {
     this.remark,
     DateTime? createdAt,
     this.deletedAt,
+    this.externalId,
   }) : createdAt = createdAt ?? DateTime.now();
 
   bool get isDeleted => deletedAt != null;
@@ -51,6 +53,8 @@ class TransactionRecord {
     DateTime? createdAt,
     DateTime? deletedAt,
     bool clearDeletedAt = false,
+    String? externalId,
+    bool clearExternalId = false,
   }) {
     return TransactionRecord(
       id: id ?? this.id,
@@ -63,6 +67,7 @@ class TransactionRecord {
       remark: clearRemark ? null : (remark ?? this.remark),
       createdAt: createdAt ?? this.createdAt,
       deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
+      externalId: clearExternalId ? null : (externalId ?? this.externalId),
     );
   }
 
@@ -78,6 +83,7 @@ class TransactionRecord {
       'remark': remark,
       'createdAt': createdAt.millisecondsSinceEpoch,
       'deletedAt': deletedAt?.millisecondsSinceEpoch,
+      if (externalId != null) 'externalId': externalId,
     };
   }
 
@@ -97,6 +103,7 @@ class TransactionRecord {
       deletedAt: map['deletedAt'] != null
           ? DateTime.fromMillisecondsSinceEpoch(map['deletedAt'] as int)
           : null,
+      externalId: map['externalId'] as String?,
     );
   }
 }

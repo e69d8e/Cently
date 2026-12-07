@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/category_provider.dart';
+import '../../providers/category_rule_provider.dart';
 import '../../providers/transaction_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/date_format_helper.dart';
 import '../../widgets/month_picker_dialog.dart';
+import 'bill_import_screen.dart';
 
 enum ExportScope { all, month }
 
@@ -148,6 +150,12 @@ class _DataBackupScreenState extends State<DataBackupScreen>
 
     final txProvider = Provider.of<TransactionProvider>(context, listen: false);
     final catProvider = Provider.of<CategoryProvider>(context, listen: false);
+    CategoryRuleProvider? ruleProvider;
+    try {
+      ruleProvider = Provider.of<CategoryRuleProvider>(context, listen: false);
+    } catch (_) {
+      ruleProvider = null;
+    }
 
     final preview = txProvider.parseBackupPreview(text);
     if (!preview.isValid) {
@@ -194,6 +202,7 @@ class _DataBackupScreenState extends State<DataBackupScreen>
       overwrite: _overwriteMode,
     );
     await catProvider.loadData();
+    await ruleProvider?.loadRules();
     await _loadCounts();
 
     setState(() {
@@ -853,6 +862,28 @@ class _DataBackupScreenState extends State<DataBackupScreen>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // 微信 / 支付宝 CSV 快捷跳转引导
+        Card(
+          color: isDark ? AppColors.balanceBgDark : AppColors.balanceBg,
+          child: ListTile(
+            leading: Icon(
+              Icons.receipt_long_rounded,
+              color: isDark ? AppColors.balanceTextDark : AppColors.balance,
+            ),
+            title: const Text(
+              '导入微信 / 支付宝账单 CSV？',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+            subtitle: const Text(
+              '支持自动识别编码、去重与规则分类',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => BillImportScreen.show(context),
+          ),
+        ),
+        const SizedBox(height: 16),
+
         // Source Header
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,

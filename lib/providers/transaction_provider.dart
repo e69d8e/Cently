@@ -9,8 +9,10 @@ import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/database_helper.dart';
+import '../models/bill_import_item.dart';
 import '../models/category.dart';
 import '../models/transaction_record.dart';
+import '../services/category_rule_engine.dart';
 import '../utils/currency_format.dart';
 
 class CategoryStat {
@@ -521,6 +523,85 @@ class TransactionProvider extends ChangeNotifier {
     return record;
   }
 
+  /// 为第三方 CSV 账单导入加载本地去重上下文（外部单号 + 时间窗口内活跃账单）
+  Future<ImportDedupeContext> loadImportDedupeContext(
+    List<ParsedBillRow> rows,
+  ) async {
+    if (rows.isEmpty) {
+      return const ImportDedupeContext();
+    }
+    try {
+      final activeExternalIds = await _db.getActiveExternalIds();
+      DateTime minDate = rows.first.dateTime;
+      DateTime maxDate = rows.first.dateTime;
+      for (final row in rows) {
+        if (row.dateTime.isBefore(minDate)) minDate = row.dateTime;
+        if (row.dateTime.isAfter(maxDate)) maxDate = row.dateTime;
+      }
+      final windowStart = minDate.subtract(const Duration(minutes: 5));
+      final windowEnd = maxDate.add(const Duration(minutes: 5));
+      final nearbyRecords = await _db.getActiveTransactionsInRange(
+        windowStart,
+        windowEnd,
+      );
+      return ImportDedupeContext(
+        activeExternalIds: activeExternalIds,
+        nearbyActiveRecords: nearbyRecords,
+      );
+    } catch (e) {
+      debugPrint('Error loading import dedupe context: $e');
+      return const ImportDedupeContext();
+    }
+  }
+
+  /// 批量导入已确认的第三方 CSV 账单候选项（单事务原子落库并刷新月视图）
+  Future<BillImportExecutionResult> importBillCandidates(
+    List<BillImportCandidate> candidates, {
+    bool jumpToLatestMonth = true,
+  }) async {
+    final selectedItems = candidates.where((c) => c.selected).toList();
+    if (selectedItems.isEmpty) {
+      return const BillImportExecutionResult(
+        importedCount: 0,
+        totalExpense: 0,
+        totalIncome: 0,
+      );
+    }
+
+    double expSum = 0.0;
+    double incSum = 0.0;
+    DateTime? latestDate;
+    final recordsToInsert = <TransactionRecord>[];
+
+    for (final item in selectedItems) {
+      final record = item.toTransactionRecord('tx_${_uuid.v4()}');
+      recordsToInsert.add(record);
+      if (record.type == CategoryType.expense) {
+        expSum += record.amount;
+      } else {
+        incSum += record.amount;
+      }
+      if (latestDate == null || record.dateTime.isAfter(latestDate)) {
+        latestDate = record.dateTime;
+      }
+    }
+
+    await _db.insertTransactionsBatch(recordsToInsert);
+
+    if (jumpToLatestMonth && latestDate != null) {
+      _selectedMonth = DateTime(latestDate.year, latestDate.month);
+      _selectedDay = null;
+    }
+    await loadCurrentMonth();
+
+    return BillImportExecutionResult(
+      importedCount: recordsToInsert.length,
+      totalExpense: (expSum * 100).round() / 100,
+      totalIncome: (incSum * 100).round() / 100,
+      latestRecordDate: latestDate,
+    );
+  }
+
   Future<void> updateTransaction(TransactionRecord record) async {
     await _db.updateTransaction(record);
     if (record.dateTime.year != _selectedMonth.year ||
@@ -609,6 +690,7 @@ class TransactionProvider extends ChangeNotifier {
         : await _db.getTransactionsByMonth(month);
     final categories = await _db.getAllCategories();
     final presets = await _db.getAllPresetItems();
+    final rules = await _db.getAllCategoryRules();
 
     final data = {
       'app': 'Cently',
@@ -620,6 +702,7 @@ class TransactionProvider extends ChangeNotifier {
             '${month.year}-${month.month.toString().padLeft(2, '0')}',
       'categories': categories.map((c) => c.toMap()).toList(),
       'presetItems': presets.map((p) => p.toMap()).toList(),
+      'categoryRules': rules.map((r) => r.toMap()).toList(),
       'transactions': records.map((t) => t.toMap()).toList(),
     };
 

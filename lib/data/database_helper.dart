@@ -7,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import '../models/category.dart';
+import '../models/category_rule.dart';
 import '../models/preset_item.dart';
 import '../models/transaction_record.dart';
 import 'default_data.dart';
@@ -26,7 +27,16 @@ class DatabaseHelper {
 
   @visibleForTesting
   Future<void> createDBForTesting(Database db) async {
-    await _createDB(db, 4);
+    await _createDB(db, 7);
+  }
+
+  @visibleForTesting
+  Future<void> upgradeDBForTesting(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    await _onUpgradeDB(db, oldVersion, newVersion);
   }
 
   Future<Database> get database async {
@@ -57,7 +67,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 6,
+      version: 7,
       onConfigure: _configureDB,
       onCreate: _createDB,
       onUpgrade: _onUpgradeDB,
@@ -94,6 +104,39 @@ class DatabaseHelper {
           value TEXT NOT NULL
         )
       ''');
+    }
+    if (oldVersion < 7) {
+      // 1. 为 transactions 追加外部账单单号/指纹列（防重复导入）
+      final cols = await db.rawQuery('PRAGMA table_info(transactions)');
+      final hasExternalId = cols.any((c) => c['name'] == 'externalId');
+      if (!hasExternalId) {
+        await db.execute('ALTER TABLE transactions ADD COLUMN externalId TEXT;');
+      }
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_externalId ON transactions(externalId);',
+      );
+
+      // 2. 新增自动分类规则表
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS category_rules (
+          id TEXT PRIMARY KEY,
+          keyword TEXT NOT NULL,
+          matchField TEXT NOT NULL,
+          billSource TEXT NOT NULL,
+          type TEXT NOT NULL,
+          categoryId TEXT NOT NULL,
+          targetName TEXT,
+          priority INTEGER NOT NULL,
+          isEnabled INTEGER NOT NULL,
+          isRegex INTEGER NOT NULL,
+          isDefault INTEGER NOT NULL,
+          createdAt INTEGER NOT NULL
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_category_rules_priority ON category_rules(type, isEnabled, priority ASC);',
+      );
+      await _seedDefaultCategoryRules(db);
     }
   }
 
@@ -135,7 +178,8 @@ class DatabaseHelper {
         timestamp INTEGER NOT NULL,
         remark TEXT,
         createdAt INTEGER NOT NULL,
-        deletedAt INTEGER
+        deletedAt INTEGER,
+        externalId TEXT
       )
     ''');
 
@@ -147,7 +191,25 @@ class DatabaseHelper {
       )
     ''');
 
-    // 5. Create indices for high-frequency queries
+    // 5. Auto-categorization rules table
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS category_rules (
+        id TEXT PRIMARY KEY,
+        keyword TEXT NOT NULL,
+        matchField TEXT NOT NULL,
+        billSource TEXT NOT NULL,
+        type TEXT NOT NULL,
+        categoryId TEXT NOT NULL,
+        targetName TEXT,
+        priority INTEGER NOT NULL,
+        isEnabled INTEGER NOT NULL,
+        isRegex INTEGER NOT NULL,
+        isDefault INTEGER NOT NULL,
+        createdAt INTEGER NOT NULL
+      )
+    ''');
+
+    // 6. Create indices for high-frequency queries
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_timestamp ON transactions(timestamp);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_categoryId ON transactions(categoryId);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_deletedAt ON transactions(deletedAt);');
@@ -155,7 +217,9 @@ class DatabaseHelper {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_cat_deleted ON transactions(categoryId, deletedAt);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_type_deleted ON transactions(type, deletedAt);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_active_order ON transactions(deletedAt, timestamp DESC, createdAt DESC);');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_externalId ON transactions(externalId);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_preset_items_categoryId ON preset_items(categoryId);');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_category_rules_priority ON category_rules(type, isEnabled, priority ASC);');
 
     // Seed default data
     await _seedDefaultData(db);
@@ -168,6 +232,24 @@ class DatabaseHelper {
     }
     for (final item in DefaultData.getDefaultPresetItems()) {
       batch.insert('preset_items', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await batch.commit(noResult: true);
+    await _seedDefaultCategoryRules(db);
+  }
+
+  Future<void> _seedDefaultCategoryRules(Database db) async {
+    final existingCount = Sqflite.firstIntValue(
+      await db.rawQuery('SELECT COUNT(*) FROM category_rules'),
+    );
+    if (existingCount != null && existingCount > 0) return;
+
+    final batch = db.batch();
+    for (final rule in DefaultData.getDefaultCategoryRules()) {
+      batch.insert(
+        'category_rules',
+        rule.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
     }
     await batch.commit(noResult: true);
   }
@@ -297,7 +379,71 @@ class DatabaseHelper {
     final db = await database;
     await db.delete('preset_items');
     await db.delete('categories');
-    await _seedDefaultData(db);
+    final batch = db.batch();
+    for (final cat in DefaultData.getDefaultCategories()) {
+      batch.insert('categories', cat.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    for (final item in DefaultData.getDefaultPresetItems()) {
+      batch.insert('preset_items', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  // =================== CATEGORY RULES ===================
+
+  Future<List<CategoryRule>> getAllCategoryRules() async {
+    final db = await database;
+    final result = await db.query(
+      'category_rules',
+      orderBy: 'priority ASC, createdAt ASC',
+    );
+    return result.map((map) => CategoryRule.fromMap(map)).toList();
+  }
+
+  Future<int> insertCategoryRule(CategoryRule rule) async {
+    final db = await database;
+    return await db.insert(
+      'category_rules',
+      rule.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<int> updateCategoryRule(CategoryRule rule) async {
+    final db = await database;
+    return await db.update(
+      'category_rules',
+      rule.toMap(),
+      where: 'id = ?',
+      whereArgs: [rule.id],
+    );
+  }
+
+  Future<int> deleteCategoryRule(String id) async {
+    final db = await database;
+    return await db.delete('category_rules', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> updateCategoryRulesOrder(List<CategoryRule> rules) async {
+    if (rules.isEmpty) return;
+    final db = await database;
+    final batch = db.batch();
+    for (int i = 0; i < rules.length; i++) {
+      final updated = rules[i].copyWith(priority: i);
+      batch.update(
+        'category_rules',
+        updated.toMap(),
+        where: 'id = ?',
+        whereArgs: [updated.id],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> resetCategoryRulesToDefault() async {
+    final db = await database;
+    await db.delete('category_rules');
+    await _seedDefaultCategoryRules(db);
   }
 
   // =================== TRANSACTIONS ===================
@@ -309,6 +455,52 @@ class DatabaseHelper {
       record.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  /// 批量写入多笔账单（单事务执行，供微信/支付宝 CSV 一键导入使用）
+  Future<void> insertTransactionsBatch(List<TransactionRecord> records) async {
+    if (records.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final record in records) {
+        batch.insert(
+          'transactions',
+          record.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// 获取所有活跃账单（未删除）的外部单号集合，用于精准去重
+  Future<Set<String>> getActiveExternalIds() async {
+    final db = await database;
+    final rows = await db.query(
+      'transactions',
+      columns: ['externalId'],
+      where: 'deletedAt IS NULL AND externalId IS NOT NULL AND externalId != ?',
+      whereArgs: [''],
+    );
+    return rows
+        .map((r) => r['externalId'] as String?)
+        .whereType<String>()
+        .toSet();
+  }
+
+  /// 获取指定时间窗口内的活跃账单（用于疑似重复软检测）
+  Future<List<TransactionRecord>> getActiveTransactionsInRange(
+    DateTime start,
+    DateTime end,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'transactions',
+      where: 'deletedAt IS NULL AND timestamp >= ? AND timestamp <= ?',
+      whereArgs: [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
+    );
+    return rows.map((map) => TransactionRecord.fromMap(map)).toList();
   }
 
   Future<int> updateTransaction(TransactionRecord record) async {
@@ -489,6 +681,10 @@ class DatabaseHelper {
           batch.delete('transactions');
           batch.delete('preset_items');
           batch.delete('categories');
+          if (data.containsKey('categoryRules') &&
+              data['categoryRules'] is List) {
+            batch.delete('category_rules');
+          }
         }
       }
 
@@ -536,6 +732,20 @@ class DatabaseHelper {
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
             txCount++;
+          }
+        }
+      }
+
+      if (data.containsKey('categoryRules') && data['categoryRules'] is List) {
+        final ruleList = data['categoryRules'] as List;
+        for (final item in ruleList) {
+          if (item is Map) {
+            final rule = CategoryRule.fromMap(Map<String, dynamic>.from(item));
+            batch.insert(
+              'category_rules',
+              rule.toMap(),
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
           }
         }
       }

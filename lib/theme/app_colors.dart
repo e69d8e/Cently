@@ -41,6 +41,13 @@ class AppColors {
   static const Color balanceBgDark = Color(0xFF0E223D);
   static const Color balanceTextDark = Color(0xFF60A5FA);
 
+  // Warning / Pending confirmation accents (AA-safe on light/dark surfaces)
+  static const Color warning = Color(0xFFD97706); // Amber
+  static const Color warningText = Color(0xFFB45309);
+  static const Color warningTextDark = Color(0xFFFBBF24);
+  static const Color warningBg = Color(0xFFFFFBEB);
+  static const Color warningBgDark = Color(0xFF2E2208);
+
   // Ranking accents (AA-safe on light/dark surfaces)
   static const Color rankGold = Color(0xFFB45309);
   static const Color rankGoldDark = Color(0xFFFBBF24);

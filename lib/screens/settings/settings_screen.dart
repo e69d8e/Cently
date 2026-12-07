@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/category_provider.dart';
+import '../../providers/category_rule_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/transaction_provider.dart';
 import '../../services/update_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/update_available_dialog.dart';
 import '../category_manage/category_manage_screen.dart';
+import 'bill_import_screen.dart';
+import 'category_rules_screen.dart';
 import 'data_backup_screen.dart';
 import 'recycle_bin_screen.dart';
 
@@ -47,6 +50,7 @@ class SettingsScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final catProvider = Provider.of<CategoryProvider>(context);
+    final ruleProvider = Provider.of<CategoryRuleProvider>(context);
     final txProvider = Provider.of<TransactionProvider>(context);
     final settingsProvider = Provider.of<SettingsProvider>(context);
 
@@ -158,6 +162,16 @@ class SettingsScreen extends StatelessWidget {
                   );
                 },
               ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.auto_fix_high_outlined),
+                title: const Text('自动分类规则'),
+                subtitle: Text(
+                  '共 ${ruleProvider.enabledRulesCount} 条启用规则，账单导入时自动归类',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => CategoryRulesScreen.show(context),
+              ),
             ],
           ),
 
@@ -242,6 +256,14 @@ class SettingsScreen extends StatelessWidget {
                   ],
                 ),
                 onTap: () => RecycleBinScreen.show(context),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('微信 / 支付宝账单导入'),
+                subtitle: const Text('一键导入 CSV 账单，自动去重与规则分类'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => BillImportScreen.show(context),
               ),
               const Divider(),
               ListTile(
