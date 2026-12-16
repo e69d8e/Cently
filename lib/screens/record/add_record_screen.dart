@@ -114,6 +114,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   bool _isInitialAmountState = false;
   final FocusNode _keyboardFocusNode = FocusNode();
   String? _cachedPresetCategoryId;
+  List<PresetItem> _cachedPresetSource = const [];
   List<PresetItem> _cachedSortedPresets = const [];
   bool _isCategoryGridExpanded = false;
   String? _amountError;
@@ -612,13 +613,15 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     TransactionProvider txProvider,
   ) {
     if (category == null) return const [];
-    if (_cachedPresetCategoryId == category.id) {
+    final rawPresets = catProvider.getPresetsForCategory(category.id);
+    if (_cachedPresetCategoryId == category.id &&
+        _samePresetItems(rawPresets, _cachedPresetSource)) {
       return _cachedSortedPresets;
     }
 
-    final rawPresets = catProvider.getPresetsForCategory(category.id);
     if (rawPresets.isEmpty) {
       _cachedPresetCategoryId = category.id;
+      _cachedPresetSource = const [];
       _cachedSortedPresets = const [];
       return const [];
     }
@@ -640,8 +643,22 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     });
 
     _cachedPresetCategoryId = category.id;
+    _cachedPresetSource = List<PresetItem>.unmodifiable(rawPresets);
     _cachedSortedPresets = sorted;
     return sorted;
+  }
+
+  bool _samePresetItems(List<PresetItem> a, List<PresetItem> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].name != b[i].name ||
+          a[i].sortOrder != b[i].sortOrder ||
+          a[i].isDefault != b[i].isDefault) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> _selectDateTime() async {
