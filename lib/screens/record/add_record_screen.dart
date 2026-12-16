@@ -77,7 +77,8 @@ class AddRecordScreen extends StatefulWidget {
                   ? '已保存修改「${result.record.name}」'
                   : '已记一笔「${result.record.name}」 ${CurrencyFormat.format(result.record.amount)}',
             ),
-            duration: const Duration(milliseconds: 1500),
+            duration: const Duration(milliseconds: 3000),
+            persist: false,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
             dismissDirection: DismissDirection.horizontal,

@@ -66,7 +66,7 @@ void main() {
     );
   }
 
-  testWidgets('记账完成后提示金额仅显示一个 ¥ 且展示时间缩短', (tester) async {
+  testWidgets('记账完成后提示自动消失且金额仅显示一个 ¥', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -105,8 +105,13 @@ void main() {
     final snackBarFinder = find.byType(SnackBar);
     expect(snackBarFinder, findsOneWidget);
     final snackBar = tester.widget<SnackBar>(snackBarFinder);
-    expect(snackBar.duration, const Duration(milliseconds: 1500));
+    expect(snackBar.duration, const Duration(milliseconds: 3000));
+    expect(snackBar.persist, isFalse);
     expect(find.text('已记一笔「早餐」 ¥25.00'), findsOneWidget);
     expect(find.textContaining('¥¥'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 3000));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
   });
 }

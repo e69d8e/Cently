@@ -232,6 +232,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             SnackBar(
                               content: const Text('已移至回收站 (保留30天)'),
                               duration: const Duration(milliseconds: 2500),
+                              persist: false,
                               behavior: SnackBarBehavior.floating,
                               margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
                               dismissDirection: DismissDirection.horizontal,
@@ -732,6 +733,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     duration: const Duration(
                                       milliseconds: 2500,
                                     ),
+                                    persist: false,
                                     behavior: SnackBarBehavior.floating,
                                     margin: const EdgeInsets.fromLTRB(
                                       16,
