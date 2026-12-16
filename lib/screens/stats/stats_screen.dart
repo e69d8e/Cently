@@ -41,62 +41,12 @@ class _StatsScreenState extends State<StatsScreen>
   @override
   Widget build(BuildContext context) {
     final txProvider = Provider.of<TransactionProvider>(context);
+    final scope = txProvider.statsScope;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: '上个月',
-              icon: const Icon(Icons.chevron_left_rounded),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                txProvider.previousMonth();
-              },
-            ),
-            InkWell(
-              onTap: () async {
-                final picked = await MonthPickerDialog.show(
-                  context,
-                  txProvider.selectedMonth,
-                );
-                if (picked != null) {
-                  await txProvider.setMonth(picked);
-                }
-              },
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      DateFormatHelper.formatMonth(txProvider.selectedMonth),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
-                  ],
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: '下个月',
-              icon: const Icon(Icons.chevron_right_rounded),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                txProvider.nextMonth();
-              },
-            ),
-          ],
-        ),
+        title: _buildPeriodTitle(txProvider),
         bottom: TabBar(
           controller: _tabController,
           onTap: (_) => HapticFeedback.selectionClick(),
@@ -116,13 +66,159 @@ class _StatsScreenState extends State<StatsScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
+      body: Column(
         children: [
-          _buildStatsView(CategoryType.expense),
-          _buildStatsView(CategoryType.income),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: SegmentedButton<StatsScope>(
+              showSelectedIcon: false,
+              style: const ButtonStyle(
+                minimumSize: WidgetStatePropertyAll(Size(0, 38)),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              segments: const [
+                ButtonSegment(
+                  value: StatsScope.month,
+                  label: Text('月度'),
+                  icon: Icon(Icons.calendar_month_rounded, size: 16),
+                ),
+                ButtonSegment(
+                  value: StatsScope.year,
+                  label: Text('年度'),
+                  icon: Icon(Icons.date_range_rounded, size: 16),
+                ),
+                ButtonSegment(
+                  value: StatsScope.all,
+                  label: Text('全部'),
+                  icon: Icon(Icons.all_inclusive_rounded, size: 16),
+                ),
+              ],
+              selected: {scope},
+              onSelectionChanged: (selection) {
+                HapticFeedback.selectionClick();
+                txProvider.setStatsScope(selection.first);
+              },
+            ),
+          ),
+          if (txProvider.isLoadingStats)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: _StatsOverviewCard(
+              scope: scope,
+              totalIncome: txProvider.statsTotalIncome,
+              totalExpense: txProvider.statsTotalExpense,
+              netBalance: txProvider.statsNetBalance,
+              isDark: isDark,
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _buildStatsView(CategoryType.expense),
+                _buildStatsView(CategoryType.income),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPeriodTitle(TransactionProvider txProvider) {
+    final scope = txProvider.statsScope;
+    if (scope == StatsScope.all) {
+      return const Text(
+        '全部统计',
+        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+      );
+    }
+    if (scope == StatsScope.year) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: '上一年',
+            icon: const Icon(Icons.chevron_left_rounded),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              txProvider.previousStatsYear();
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Text(
+              '${txProvider.statsYear}年',
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 18,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: '下一年',
+            icon: const Icon(Icons.chevron_right_rounded),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              txProvider.nextStatsYear();
+            },
+          ),
+        ],
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: '上个月',
+          icon: const Icon(Icons.chevron_left_rounded),
+          onPressed: () {
+            HapticFeedback.selectionClick();
+            txProvider.previousMonth();
+          },
+        ),
+        InkWell(
+          onTap: () async {
+            final picked = await MonthPickerDialog.show(
+              context,
+              txProvider.selectedMonth,
+            );
+            if (picked != null) {
+              await txProvider.setMonth(picked);
+            }
+          },
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  DateFormatHelper.formatMonth(txProvider.selectedMonth),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 18,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+              ],
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: '下个月',
+          icon: const Icon(Icons.chevron_right_rounded),
+          onPressed: () {
+            HapticFeedback.selectionClick();
+            txProvider.nextMonth();
+          },
+        ),
+      ],
     );
   }
 
@@ -131,16 +227,22 @@ class _StatsScreenState extends State<StatsScreen>
     final txProvider = Provider.of<TransactionProvider>(context);
     final catProvider = Provider.of<CategoryProvider>(context);
 
-    final stats = txProvider.getCategoryStats(type);
-    final topItems = txProvider.getTopItemStats(type);
+    final scope = txProvider.statsScope;
+    final stats = txProvider.getStatsCategoryStats(type);
+    final topItems = txProvider.getStatsTopItemStats(type);
     final totalAmount = type == CategoryType.expense
-        ? txProvider.totalExpense
-        : txProvider.totalIncome;
+        ? txProvider.statsTotalExpense
+        : txProvider.statsTotalIncome;
 
     if (stats.isEmpty || totalAmount <= 0) {
+      final String subtitle = switch (scope) {
+        StatsScope.month => '本月还没有${type.displayName}记录',
+        StatsScope.year => '本年还没有${type.displayName}记录',
+        StatsScope.all => '还没有${type.displayName}记录',
+      };
       return EmptyState(
         title: '暂无${type.displayName}数据',
-        subtitle: '本月还没有${type.displayName}记录',
+        subtitle: subtitle,
         icon: Icons.pie_chart_outline_rounded,
         action: FilledButton.icon(
           onPressed: () => AddRecordScreen.show(context),
@@ -150,11 +252,7 @@ class _StatsScreenState extends State<StatsScreen>
       );
     }
 
-    final daysInMonth = DateUtils.getDaysInMonth(
-      txProvider.selectedMonth.year,
-      txProvider.selectedMonth.month,
-    );
-    final dailyAvg = totalAmount / daysInMonth;
+    final dailyAvg = totalAmount / txProvider.statsDaysInRange;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
@@ -164,6 +262,7 @@ class _StatsScreenState extends State<StatsScreen>
           type: type,
           totalAmount: totalAmount,
           dailyAvg: dailyAvg,
+          scope: scope,
           isDark: isDark,
         ),
 
@@ -207,18 +306,149 @@ class _StatsScreenState extends State<StatsScreen>
   }
 }
 
+class _StatsOverviewCard extends StatelessWidget {
+  final StatsScope scope;
+  final double totalIncome;
+  final double totalExpense;
+  final double netBalance;
+  final bool isDark;
+
+  const _StatsOverviewCard({
+    required this.scope,
+    required this.totalIncome,
+    required this.totalExpense,
+    required this.netBalance,
+    required this.isDark,
+  });
+
+  String get _incomeLabel => switch (scope) {
+    StatsScope.month => '本月收入',
+    StatsScope.year => '年度总收入',
+    StatsScope.all => '总收入',
+  };
+
+  String get _expenseLabel => switch (scope) {
+    StatsScope.month => '本月支出',
+    StatsScope.year => '年度总支出',
+    StatsScope.all => '总支出',
+  };
+
+  String get _netLabel {
+    final isSurplus = netBalance >= 0;
+    return switch (scope) {
+      StatsScope.month => isSurplus ? '本月盈余' : '本月净支出',
+      StatsScope.year => isSurplus ? '年度总盈余' : '年度总净支出',
+      StatsScope.all => isSurplus ? '总盈余' : '总净支出',
+    };
+  }
+
+  Color _labelColor() => isDark
+      ? AppColors.textSecondaryDark
+      : AppColors.textSecondary;
+
+  @override
+  Widget build(BuildContext context) {
+    final incomeColor = isDark
+        ? AppColors.incomeTextDark
+        : AppColors.incomeText;
+    final expenseColor = isDark
+        ? AppColors.expenseTextDark
+        : AppColors.expenseText;
+    final netColor = (netBalance >= 0 ? incomeColor : expenseColor);
+    final dividerColor = isDark ? AppColors.borderDark : AppColors.borderLight;
+
+    return RepaintBoundary(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: dividerColor, width: 1),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: _buildMetric(
+                _incomeLabel,
+                totalIncome,
+                incomeColor,
+              ),
+            ),
+            Container(width: 1, height: 32, color: dividerColor),
+            Expanded(
+              child: _buildMetric(
+                _expenseLabel,
+                totalExpense,
+                expenseColor,
+              ),
+            ),
+            Container(width: 1, height: 32, color: dividerColor),
+            Expanded(
+              child: _buildMetric(
+                _netLabel,
+                netBalance.abs(),
+                netColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetric(String label, double amount, Color color) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: _labelColor(),
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            CurrencyFormat.format(amount),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: color,
+            ),
+            maxLines: 1,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _StatsSummaryBanner extends StatelessWidget {
   final CategoryType type;
   final double totalAmount;
   final double dailyAvg;
+  final StatsScope scope;
   final bool isDark;
 
   const _StatsSummaryBanner({
     required this.type,
     required this.totalAmount,
     required this.dailyAvg,
+    required this.scope,
     required this.isDark,
   });
+
+  String get _totalLabel => switch (scope) {
+    StatsScope.month => '本月总${type.displayName}',
+    StatsScope.year => '年度总${type.displayName}',
+    StatsScope.all => '总${type.displayName}',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -240,7 +470,7 @@ class _StatsSummaryBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '本月总${type.displayName}',
+                  _totalLabel,
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark

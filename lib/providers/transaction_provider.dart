@@ -50,6 +50,8 @@ class ItemStat {
   });
 }
 
+enum StatsScope { month, year, all }
+
 class TransactionProvider extends ChangeNotifier {
   final DatabaseHelper _db = DatabaseHelper.instance;
   final Uuid _uuid = const Uuid();
@@ -81,6 +83,19 @@ class TransactionProvider extends ChangeNotifier {
   List<ItemStat> _expenseTopItemStats = [];
   List<ItemStat> _incomeTopItemStats = [];
 
+  // Statistics scope state (月度 / 年度 / 全部)
+  StatsScope _statsScope = StatsScope.month;
+  int _statsYear = DateTime.now().year;
+  List<TransactionRecord> _statsRangeRecords = [];
+  bool _isLoadingStats = false;
+  double _rangeTotalExpense = 0.0;
+  double _rangeTotalIncome = 0.0;
+  double _rangeNetBalance = 0.0;
+  List<CategoryStat> _rangeExpenseCategoryStats = [];
+  List<CategoryStat> _rangeIncomeCategoryStats = [];
+  List<ItemStat> _rangeExpenseTopItemStats = [];
+  List<ItemStat> _rangeIncomeTopItemStats = [];
+
   DateTime get selectedMonth => _selectedMonth;
   DateTime? get selectedDay => _selectedDay;
   bool get isDayMode => _selectedDay != null;
@@ -100,6 +115,16 @@ class TransactionProvider extends ChangeNotifier {
   double get totalExpense => _totalExpense;
   double get totalIncome => _totalIncome;
   double get netBalance => _netBalance;
+  StatsScope get statsScope => _statsScope;
+  int get statsYear => _statsYear;
+  bool get isLoadingStats => _isLoadingStats;
+
+  double get statsTotalExpense =>
+      _statsScope == StatsScope.month ? _totalExpense : _rangeTotalExpense;
+  double get statsTotalIncome =>
+      _statsScope == StatsScope.month ? _totalIncome : _rangeTotalIncome;
+  double get statsNetBalance =>
+      _statsScope == StatsScope.month ? _netBalance : _rangeNetBalance;
   Map<DateTime, List<TransactionRecord>> get dailyGroupedRecords =>
       _dailyGroupedRecords;
   List<DailyTransactionGroup> get sortedDailyGroups => _sortedDailyGroups;
@@ -319,6 +344,17 @@ class TransactionProvider extends ChangeNotifier {
 
       // 4. Fetch deleted records for recycle bin
       _deletedRecords = await _db.getDeletedTransactions();
+
+      // 5. 若统计页当前为年度/全部范围，同步刷新范围缓存
+      if (_statsScope != StatsScope.month) {
+        try {
+          await _fetchStatsRangeRecords();
+        } catch (e) {
+          debugPrint('Error refreshing stats range: $e');
+          _statsRangeRecords = [];
+          _recomputeRangeStats();
+        }
+      }
     } catch (e) {
       debugPrint('Error loading current month transactions: $e');
       _monthRecords = [];
@@ -701,6 +737,195 @@ class TransactionProvider extends ChangeNotifier {
       return list.sublist(0, limit);
     }
     return list;
+  }
+
+  List<CategoryStat> getStatsCategoryStats(CategoryType type) {
+    if (_statsScope == StatsScope.month) {
+      return getCategoryStats(type);
+    }
+    return type == CategoryType.expense
+        ? _rangeExpenseCategoryStats
+        : _rangeIncomeCategoryStats;
+  }
+
+  List<ItemStat> getStatsTopItemStats(CategoryType type, {int limit = 10}) {
+    if (_statsScope == StatsScope.month) {
+      return getTopItemStats(type, limit: limit);
+    }
+    final list = type == CategoryType.expense
+        ? _rangeExpenseTopItemStats
+        : _rangeIncomeTopItemStats;
+    if (list.length > limit) {
+      return list.sublist(0, limit);
+    }
+    return list;
+  }
+
+  /// 当前统计范围包含的天数，用于日均计算
+  int get statsDaysInRange {
+    switch (_statsScope) {
+      case StatsScope.month:
+        return DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0).day;
+      case StatsScope.year:
+        return DateTime(_statsYear + 1, 1, 1)
+            .difference(DateTime(_statsYear, 1, 1))
+            .inDays;
+      case StatsScope.all:
+        if (_statsRangeRecords.isEmpty) return 1;
+        DateTime? earliest;
+        DateTime? latest;
+        for (final r in _statsRangeRecords) {
+          if (earliest == null || r.dateTime.isBefore(earliest)) {
+            earliest = r.dateTime;
+          }
+          if (latest == null || r.dateTime.isAfter(latest)) {
+            latest = r.dateTime;
+          }
+        }
+        final start = DateTime(earliest!.year, earliest.month, earliest.day);
+        final end = DateTime(latest!.year, latest.month, latest.day);
+        final days = end.difference(start).inDays + 1;
+        return days < 1 ? 1 : days;
+    }
+  }
+
+  Future<void> setStatsScope(StatsScope scope) async {
+    if (_statsScope == scope) return;
+    _statsScope = scope;
+    if (scope == StatsScope.year) {
+      _statsYear = _selectedMonth.year;
+    }
+    if (scope == StatsScope.month) {
+      notifyListeners();
+      return;
+    }
+    await _loadStatsRange();
+  }
+
+  Future<void> setStatsYear(int year) async {
+    if (_statsYear == year) return;
+    _statsYear = year;
+    if (_statsScope != StatsScope.year) {
+      notifyListeners();
+      return;
+    }
+    await _loadStatsRange();
+  }
+
+  Future<void> previousStatsYear() async {
+    await setStatsYear(_statsYear - 1);
+  }
+
+  Future<void> nextStatsYear() async {
+    await setStatsYear(_statsYear + 1);
+  }
+
+  Future<void> _loadStatsRange() async {
+    _isLoadingStats = true;
+    notifyListeners();
+    try {
+      await _fetchStatsRangeRecords();
+    } catch (e) {
+      debugPrint('Error loading stats range: $e');
+      _statsRangeRecords = [];
+      _recomputeRangeStats();
+    } finally {
+      _isLoadingStats = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _fetchStatsRangeRecords() async {
+    if (_statsScope == StatsScope.year) {
+      _statsRangeRecords = await _db.getTransactionsByYear(_statsYear);
+    } else if (_statsScope == StatsScope.all) {
+      _statsRangeRecords = await _db.getAllTransactions();
+    }
+    _recomputeRangeStats();
+  }
+
+  void _recomputeRangeStats() {
+    double expSum = 0.0;
+    double incSum = 0.0;
+    final Map<String, (String name, double amount, int count)> expCatMap = {};
+    final Map<String, (String name, double amount, int count)> incCatMap = {};
+    final Map<String, (String catName, double amount, int count)> expItemMap =
+        {};
+    final Map<String, (String catName, double amount, int count)> incItemMap =
+        {};
+
+    for (final r in _statsRangeRecords) {
+      final isExp = r.type == CategoryType.expense;
+      final amount = r.amount;
+      if (isExp) {
+        expSum += amount;
+        final existingCat = expCatMap[r.categoryId];
+        if (existingCat == null) {
+          expCatMap[r.categoryId] = (r.categoryName, amount, 1);
+        } else {
+          expCatMap[r.categoryId] = (
+            existingCat.$1,
+            existingCat.$2 + amount,
+            existingCat.$3 + 1,
+          );
+        }
+        final existingItem = expItemMap[r.name];
+        if (existingItem == null) {
+          expItemMap[r.name] = (r.categoryName, amount, 1);
+        } else {
+          expItemMap[r.name] = (
+            existingItem.$1,
+            existingItem.$2 + amount,
+            existingItem.$3 + 1,
+          );
+        }
+      } else {
+        incSum += amount;
+        final existingCat = incCatMap[r.categoryId];
+        if (existingCat == null) {
+          incCatMap[r.categoryId] = (r.categoryName, amount, 1);
+        } else {
+          incCatMap[r.categoryId] = (
+            existingCat.$1,
+            existingCat.$2 + amount,
+            existingCat.$3 + 1,
+          );
+        }
+        final existingItem = incItemMap[r.name];
+        if (existingItem == null) {
+          incItemMap[r.name] = (r.categoryName, amount, 1);
+        } else {
+          incItemMap[r.name] = (
+            existingItem.$1,
+            existingItem.$2 + amount,
+            existingItem.$3 + 1,
+          );
+        }
+      }
+    }
+
+    _rangeTotalExpense = (expSum * 100).round() / 100;
+    _rangeTotalIncome = (incSum * 100).round() / 100;
+    _rangeNetBalance =
+        ((_rangeTotalIncome - _rangeTotalExpense) * 100).round() / 100;
+    _rangeExpenseCategoryStats = _buildCategoryStatsList(
+      expCatMap,
+      _rangeTotalExpense,
+      CategoryType.expense,
+    );
+    _rangeIncomeCategoryStats = _buildCategoryStatsList(
+      incCatMap,
+      _rangeTotalIncome,
+      CategoryType.income,
+    );
+    _rangeExpenseTopItemStats = _buildTopItemList(
+      expItemMap,
+      CategoryType.expense,
+    );
+    _rangeIncomeTopItemStats = _buildTopItemList(
+      incItemMap,
+      CategoryType.income,
+    );
   }
 
   // ================= DATA EXPORT =================

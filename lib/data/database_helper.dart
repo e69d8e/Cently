@@ -708,6 +708,23 @@ class DatabaseHelper {
     return result.map((map) => TransactionRecord.fromMap(map)).toList();
   }
 
+  Future<List<TransactionRecord>> getTransactionsByYear(int year) async {
+    final db = await database;
+    final startOfYear = DateTime(year, 1, 1);
+    final startOfNextYear = DateTime(year + 1, 1, 1);
+
+    final result = await db.query(
+      'transactions',
+      where: 'deletedAt IS NULL AND timestamp >= ? AND timestamp < ?',
+      whereArgs: [
+        startOfYear.millisecondsSinceEpoch,
+        startOfNextYear.millisecondsSinceEpoch,
+      ],
+      orderBy: 'timestamp DESC, createdAt DESC',
+    );
+    return result.map((map) => TransactionRecord.fromMap(map)).toList();
+  }
+
   Future<List<TransactionRecord>> getAllTransactions() async {
     final db = await database;
     final result = await db.query(

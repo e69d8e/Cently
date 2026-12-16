@@ -234,6 +234,108 @@ void main() {
       expect(topItems[1].name, '星巴克咖啡');
     });
 
+    test('Stats scope aggregates month, year and all with net balance', () async {
+      final now = DateTime.now();
+      final dbHelper = DatabaseHelper.instance;
+
+      await dbHelper.insertTransaction(TransactionRecord(
+        id: 'scope_cur_exp',
+        amount: 100.0,
+        type: CategoryType.expense,
+        categoryId: 'cat_food',
+        categoryName: '餐饮美食',
+        name: '午餐',
+        dateTime: DateTime(now.year, now.month, 10, 12),
+      ));
+      await dbHelper.insertTransaction(TransactionRecord(
+        id: 'scope_cur_inc',
+        amount: 500.0,
+        type: CategoryType.income,
+        categoryId: 'cat_salary',
+        categoryName: '工资收入',
+        name: '月度薪资',
+        dateTime: DateTime(now.year, now.month, 1, 9),
+      ));
+      await dbHelper.insertTransaction(TransactionRecord(
+        id: 'scope_prev_year_exp',
+        amount: 50.0,
+        type: CategoryType.expense,
+        categoryId: 'cat_travel',
+        categoryName: '交通出行',
+        name: '火车票',
+        dateTime: DateTime(now.year - 1, 6, 15, 10),
+      ));
+      await dbHelper.insertTransaction(TransactionRecord(
+        id: 'scope_old_inc',
+        amount: 20.0,
+        type: CategoryType.income,
+        categoryId: 'cat_bonus',
+        categoryName: '奖金',
+        name: '年终奖',
+        dateTime: DateTime(now.year - 2, 12, 20, 10),
+      ));
+      await dbHelper.insertTransaction(TransactionRecord(
+        id: 'scope_deleted',
+        amount: 999.0,
+        type: CategoryType.expense,
+        categoryId: 'cat_food',
+        categoryName: '餐饮美食',
+        name: '已删除记录',
+        dateTime: DateTime(now.year, now.month, 11, 12),
+        deletedAt: DateTime(now.year, now.month, 12),
+      ));
+
+      await provider.loadCurrentMonth();
+
+      // 月度
+      expect(provider.statsScope, StatsScope.month);
+      expect(provider.statsTotalExpense, 100.0);
+      expect(provider.statsTotalIncome, 500.0);
+      expect(provider.statsNetBalance, 400.0);
+      expect(
+        provider.getStatsCategoryStats(CategoryType.expense).single.amount,
+        100.0,
+      );
+      expect(provider.getStatsTopItemStats(CategoryType.expense).single.name, '午餐');
+
+      // 年度（当前年）
+      await provider.setStatsScope(StatsScope.year);
+      expect(provider.statsYear, now.year);
+      expect(provider.statsTotalExpense, 100.0);
+      expect(provider.statsTotalIncome, 500.0);
+      expect(provider.statsNetBalance, 400.0);
+      expect(
+        provider.getStatsTopItemStats(CategoryType.income).single.name,
+        '月度薪资',
+      );
+
+      // 年度（上一年）
+      await provider.previousStatsYear();
+      expect(provider.statsYear, now.year - 1);
+      expect(provider.statsTotalExpense, 50.0);
+      expect(provider.statsTotalIncome, 0.0);
+      expect(provider.statsNetBalance, -50.0);
+      expect(
+        provider.getStatsCategoryStats(CategoryType.expense).single.categoryName,
+        '交通出行',
+      );
+
+      // 全部
+      await provider.setStatsScope(StatsScope.all);
+      expect(provider.statsTotalExpense, 150.0);
+      expect(provider.statsTotalIncome, 520.0);
+      expect(provider.statsNetBalance, 370.0);
+      expect(provider.getStatsCategoryStats(CategoryType.expense).length, 2);
+      expect(provider.getStatsCategoryStats(CategoryType.income).length, 2);
+      expect(provider.getStatsTopItemStats(CategoryType.expense).length, 2);
+      expect(provider.statsDaysInRange, greaterThan(0));
+
+      // 切回月度沿用当前选中月
+      await provider.setStatsScope(StatsScope.month);
+      expect(provider.statsTotalExpense, 100.0);
+      expect(provider.statsNetBalance, 400.0);
+    });
+
     test('BackupPreview parsing edge cases', () {
       // 1. Empty string
       final emptyPreview = provider.parseBackupPreview('');
