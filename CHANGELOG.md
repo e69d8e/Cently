@@ -23,7 +23,7 @@
 
 | 版本号 | 构建号 | Git 标签 / Commit | 发布时间 (CST) | 核心主题 | 变动统计 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`v1.0.8`** | `1.0.8+9` | [`v1.0.8`](https://github.com/e69d8e/Cently/releases/tag/v1.0.8) | 2026-12-16 14:46 | 统计页月度 / 年度 / 全部统计与净盈余总览、自动续费：每月 / 每年固定日期到期自动记账与补记（externalId 幂等去重）、规则管理与记账页快捷创建、SQLite v8 迁移、159 项测试 | 24 文件 (+3693 / -89) |
+| **`v1.0.8`** | `1.0.8+9` | [`v1.0.8`](https://github.com/e69d8e/Cently/releases/tag/v1.0.8) | 2026-12-16 16:23 | 统计页月度 / 年度 / 全部统计与净盈余总览、自动续费：每月 / 每年固定日期到期自动记账与补记（externalId 幂等去重）、规则管理与记账页快捷创建、SQLite v8 迁移、159 项测试 | 24 文件 (+3693 / -89) |
 | **`v1.0.7`** | `1.0.7+8` | [`v1.0.7`](https://github.com/e69d8e/Cently/releases/tag/v1.0.7) | 2026-12-07 14:34 | 微信/支付宝账单 CSV 一键导入（GBK/UTF-8 自动解码 + 双重去重）、自动分类规则引擎与管理、SQLite v7 迁移、122 项测试 | 21 文件 (+6309 / -5) |
 | **`v1.0.6`** | `1.0.6+7` | [`v1.0.6`](https://github.com/e69d8e/Cently/releases/tag/v1.0.6) | 2026-11-23 16:15 | UI/UX 全面审计修复：2 P0 / 10 P1 / 主要 P2、桌面 NavigationRail、44px 触控、WCAG AA 对比度、104 项测试 | 17 文件 (+3096 / -1751) |
 | **`v1.0.5`** | `1.0.5+6` | [`v1.0.5`](https://github.com/e69d8e/Cently/releases/tag/v1.0.5) | 2026-10-02 18:30 | GitHub Release 检查更新（自动 + 手动）、版本号动态读取、macOS 沙盒网络权限修复、104 项测试 | 18 文件 (+1038 / -65) |
@@ -77,8 +77,8 @@
 > | 安装包 | 大小 |
 > | :--- | :--- |
 > | `Cently-Android-arm64-v8a-v1.0.8.apk` | 27.51 MB |
-> | `Cently-Android-armeabi-v7a-v1.0.8.apk` | 25.23 MB |
-> | `Cently-Android-Universal-v1.0.8.apk` | 68.43 MB |
+> | `Cently-Android-armeabi-v7a-v1.0.8.apk` | 25.24 MB |
+> | `Cently-Android-Universal-v1.0.8.apk` | 68.44 MB |
 >
 > 产物已通过 Cently 官方 release 签名校验，SHA-256 校验指纹可在 Release 页面资产列表中查看。
 
