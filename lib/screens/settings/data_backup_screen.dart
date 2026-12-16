@@ -230,6 +230,8 @@ class _DataBackupScreenState extends State<DataBackupScreen>
               Text('• 记账流水：${result.transactionsCount} 条'),
               Text('• 分类类型：${result.categoriesCount} 个'),
               Text('• 预设名称：${result.presetsCount} 个'),
+              if (result.recurringRulesCount > 0)
+                Text('• 自动续费：${result.recurringRulesCount} 个'),
               if (isSingle) Text('• 备份范围：${preview.targetMonth} (单月数据)'),
               const SizedBox(height: 10),
               Text(
@@ -1025,6 +1027,11 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                       '• 包含预设名称: ${preview.presetsCount} 个',
                       style: const TextStyle(fontSize: 13),
                     ),
+                    if (preview.recurringRulesCount > 0)
+                      Text(
+                        '• 包含自动续费: ${preview.recurringRulesCount} 个',
+                        style: const TextStyle(fontSize: 13),
+                      ),
                     Text(
                       '• 包含记账流水: ${preview.transactionsCount} 笔',
                       style: const TextStyle(fontSize: 13),

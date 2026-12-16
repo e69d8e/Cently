@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import 'providers/category_provider.dart';
 import 'providers/category_rule_provider.dart';
+import 'providers/recurring_rule_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/transaction_provider.dart';
 import 'screens/main_navigation_screen.dart';
@@ -37,6 +38,9 @@ class CentlyApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) => CategoryRuleProvider()..loadRules(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => RecurringRuleProvider()..loadRules(),
         ),
         ChangeNotifierProvider(
           create: (_) => TransactionProvider()..loadCurrentMonth(),

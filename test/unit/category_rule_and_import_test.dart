@@ -342,7 +342,7 @@ void main() {
     setUp(() async {
       db = await openDatabase(
         inMemoryDatabasePath,
-        version: 7,
+        version: 8,
         onCreate: (db, version) async {
           await DatabaseHelper.instance.createDBForTesting(db);
         },

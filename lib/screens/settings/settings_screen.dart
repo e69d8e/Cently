@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../providers/category_provider.dart';
 import '../../providers/category_rule_provider.dart';
+import '../../providers/recurring_rule_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/transaction_provider.dart';
 import '../../services/update_service.dart';
@@ -12,6 +13,7 @@ import '../category_manage/category_manage_screen.dart';
 import 'bill_import_screen.dart';
 import 'category_rules_screen.dart';
 import 'data_backup_screen.dart';
+import 'recurring_rules_screen.dart';
 import 'recycle_bin_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -51,6 +53,7 @@ class SettingsScreen extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final catProvider = Provider.of<CategoryProvider>(context);
     final ruleProvider = Provider.of<CategoryRuleProvider>(context);
+    final recurringProvider = Provider.of<RecurringRuleProvider>(context);
     final txProvider = Provider.of<TransactionProvider>(context);
     final settingsProvider = Provider.of<SettingsProvider>(context);
 
@@ -171,6 +174,19 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => CategoryRulesScreen.show(context),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.autorenew_rounded),
+                title: const Text('自动续费'),
+                subtitle: Text(
+                  recurringProvider.rules.isEmpty
+                      ? '设置每月或每年固定日期自动记账的续费'
+                      : '共 ${recurringProvider.rules.length} 个自动续费，'
+                          '${recurringProvider.enabledRulesCount} 个启用，到期自动记账',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => RecurringRulesScreen.show(context),
               ),
             ],
           ),

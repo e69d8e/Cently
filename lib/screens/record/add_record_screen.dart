@@ -7,8 +7,10 @@ import 'package:provider/provider.dart';
 import '../../data/default_data.dart';
 import '../../models/category.dart';
 import '../../models/preset_item.dart';
+import '../../models/recurring_rule.dart';
 import '../../models/transaction_record.dart';
 import '../../providers/category_provider.dart';
+import '../../providers/recurring_rule_provider.dart';
 import '../../providers/transaction_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
@@ -117,6 +119,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   String? _amountError;
   String? _saveNotice;
   Timer? _noticeTimer;
+  bool _enableRecurring = false;
+  RecurringFrequency _recurringFrequency = RecurringFrequency.monthly;
 
   @override
   void initState() {
@@ -279,6 +283,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       if (_remarkController.text.trim().isNotEmpty) {
         return true;
       }
+      if (_enableRecurring) return true;
       return false;
     }
   }
@@ -536,6 +541,9 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       await txProvider.updateTransaction(updated);
       return updated;
     } else {
+      final recurringProvider = _enableRecurring
+          ? context.read<RecurringRuleProvider>()
+          : null;
       final record = await txProvider.addTransaction(
         amount: amount,
         type: _type,
@@ -545,6 +553,23 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
         dateTime: recordTime,
         remark: remarkValue,
       );
+      if (_enableRecurring) {
+        // 以本次记录的日期作为扣款日创建自动续费规则；失败不影响已保存的记录。
+        try {
+          await recurringProvider?.addRuleFromRecord(
+            name: record.name,
+            amount: record.amount,
+            type: record.type,
+            categoryId: record.categoryId,
+            categoryName: record.categoryName,
+            frequency: _recurringFrequency,
+            chargeDate: record.dateTime,
+            remark: record.remark,
+          );
+        } catch (e) {
+          debugPrint('Error creating recurring rule from record: $e');
+        }
+      }
       return record;
     }
   }
@@ -574,6 +599,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
         _remarkController.clear();
         _cachedPresetCategoryId = null;
         _amountError = null;
+        _enableRecurring = false;
+        _recurringFrequency = RecurringFrequency.monthly;
         _saveNotice = '已记录：${saved.name} ¥${saved.amount.toStringAsFixed(2)}';
       });
     }
@@ -737,6 +764,10 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
 
                             // Preset Names and Custom Input Area
                             _buildNameAndRemarkSection(currentPresets, isDark),
+
+                            // Auto-renew option (new record only)
+                            if (widget.initialRecord == null)
+                              _buildRecurringSection(isDark),
                           ],
                         ),
                       ),
@@ -1164,6 +1195,109 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 「设为自动续费」开关：开启后以本次记录的日期作为扣款日，每月 / 每年自动记账。
+  Widget _buildRecurringSection(bool isDark) {
+    final scheme = Theme.of(context).colorScheme;
+    final day = _selectedDateTime.day;
+    final month = _selectedDateTime.month;
+    final scheduleText = _recurringFrequency == RecurringFrequency.monthly
+ ? '每月 $day 日自动记一笔'
+        : '每年 $month 月 $day 日自动记一笔';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Container(
+        key: const ValueKey('recurring_section'),
+        padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark ? AppColors.borderDark : AppColors.borderLight,
+            width: 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.autorenew_rounded,
+                  size: 20,
+                  color: _enableRecurring
+                      ? scheme.primary
+                      : (isDark
+                            ? AppColors.textTertiaryDark
+                            : AppColors.textTertiary),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '设为自动续费',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _enableRecurring
+                            ? scheduleText
+                            : '开启后每月或每年同一日期自动记账',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark
+                              ? AppColors.textTertiaryDark
+                              : AppColors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  key: const ValueKey('recurring_toggle'),
+                  value: _enableRecurring,
+                  activeThumbColor: scheme.primary,
+                  onChanged: (val) => setState(() => _enableRecurring = val),
+                ),
+              ],
+            ),
+            if (_enableRecurring)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 0, 8, 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<RecurringFrequency>(
+                    style: const ButtonStyle(
+                      minimumSize: WidgetStatePropertyAll(Size(0, 36)),
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: RecurringFrequency.monthly,
+                        label: Text('每月自动续费'),
+                      ),
+                      ButtonSegment(
+                        value: RecurringFrequency.yearly,
+                        label: Text('每年自动续费'),
+                      ),
+                    ],
+                    selected: {_recurringFrequency},
+                    onSelectionChanged: (set) => setState(
+                      () => _recurringFrequency = set.first,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

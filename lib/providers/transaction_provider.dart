@@ -13,6 +13,7 @@ import '../models/bill_import_item.dart';
 import '../models/category.dart';
 import '../models/transaction_record.dart';
 import '../services/category_rule_engine.dart';
+import '../services/recurring_rule_engine.dart';
 import '../utils/currency_format.dart';
 
 class CategoryStat {
@@ -59,6 +60,7 @@ class TransactionProvider extends ChangeNotifier {
   List<TransactionRecord> _deletedRecords = [];
   bool _isLoading = true;
   bool _isLoadingRecycleBin = false;
+  String? _recurringNotice;
 
   String _searchQuery = '';
   String? _filterCategoryId;
@@ -305,14 +307,17 @@ class TransactionProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // 1. Auto cleanup deleted records older than 30 days
+      // 1. Auto-record due recurring charges (auto-renew) before loading
+      await applyDueRecurringRules();
+
+      // 2. Auto cleanup deleted records older than 30 days
       await _db.cleanupExpiredDeletedTransactions(retentionDays: 30);
 
-      // 2. Fetch current month active records
+      // 3. Fetch current month active records
       _monthRecords = await _db.getTransactionsByMonth(_selectedMonth);
       _recomputeDerivedState();
 
-      // 3. Fetch deleted records for recycle bin
+      // 4. Fetch deleted records for recycle bin
       _deletedRecords = await _db.getDeletedTransactions();
     } catch (e) {
       debugPrint('Error loading current month transactions: $e');
@@ -322,6 +327,32 @@ class TransactionProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  /// 最近一次加载时自动续费记账的提示文案；首页展示一次后应调用 [clearRecurringNotice]。
+  String? get recurringNotice => _recurringNotice;
+
+  void clearRecurringNotice() {
+    if (_recurringNotice == null) return;
+    _recurringNotice = null;
+    notifyListeners();
+  }
+
+  /// 处理所有到期的自动续费扣款（月初 / 年初自动记账），返回新生成的记录数。
+  /// 失败时静默降级，不阻塞月记录加载。
+  Future<int> applyDueRecurringRules({DateTime? now}) async {
+    try {
+      final charges = await RecurringRuleEngine.processDueRules(now: now);
+      if (charges.isNotEmpty) {
+        _recurringNotice = charges.length == 1
+ ? '已自动记录续费：${charges.first.ruleName}'
+            : '已自动记录 ${charges.length} 笔续费';
+        return charges.length;
+      }
+    } catch (e) {
+      debugPrint('Error applying recurring rules: $e');
+    }
+    return 0;
   }
 
   List<CategoryStat> _buildCategoryStatsList(
@@ -691,6 +722,7 @@ class TransactionProvider extends ChangeNotifier {
     final categories = await _db.getAllCategories();
     final presets = await _db.getAllPresetItems();
     final rules = await _db.getAllCategoryRules();
+    final recurringRules = await _db.getAllRecurringRules();
 
     final data = {
       'app': 'Cently',
@@ -703,6 +735,7 @@ class TransactionProvider extends ChangeNotifier {
       'categories': categories.map((c) => c.toMap()).toList(),
       'presetItems': presets.map((p) => p.toMap()).toList(),
       'categoryRules': rules.map((r) => r.toMap()).toList(),
+      'recurringRules': recurringRules.map((r) => r.toMap()).toList(),
       'transactions': records.map((t) => t.toMap()).toList(),
     };
 
@@ -885,6 +918,7 @@ class TransactionProvider extends ChangeNotifier {
       final categories = decoded['categories'] as List? ?? [];
       final presets = decoded['presetItems'] as List? ?? [];
       final transactions = decoded['transactions'] as List? ?? [];
+      final recurringRules = decoded['recurringRules'] as List? ?? [];
 
       if (categories.isEmpty && presets.isEmpty && transactions.isEmpty) {
         return BackupPreview(
@@ -938,6 +972,7 @@ class TransactionProvider extends ChangeNotifier {
         categoriesCount: categories.length,
         presetsCount: presets.length,
         transactionsCount: transactions.length,
+        recurringRulesCount: recurringRules.length,
         isValid: true,
         rawData: decoded,
       );
@@ -1005,6 +1040,7 @@ class BackupPreview {
   final int categoriesCount;
   final int presetsCount;
   final int transactionsCount;
+  final int recurringRulesCount;
   final bool isValid;
   final String? errorMessage;
   final Map<String, dynamic>? rawData;
@@ -1018,6 +1054,7 @@ class BackupPreview {
     required this.categoriesCount,
     required this.presetsCount,
     required this.transactionsCount,
+    this.recurringRulesCount = 0,
     required this.isValid,
     this.errorMessage,
     this.rawData,

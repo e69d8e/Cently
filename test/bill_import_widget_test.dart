@@ -1,6 +1,7 @@
 import 'package:cently/data/database_helper.dart';
 import 'package:cently/providers/category_provider.dart';
 import 'package:cently/providers/category_rule_provider.dart';
+import 'package:cently/providers/recurring_rule_provider.dart';
 import 'package:cently/providers/settings_provider.dart';
 import 'package:cently/providers/transaction_provider.dart';
 import 'package:cently/screens/settings/bill_import_screen.dart';
@@ -36,11 +37,12 @@ void main() {
     late CategoryRuleProvider ruleProvider;
     late TransactionProvider txProvider;
     late SettingsProvider settingsProvider;
+    late RecurringRuleProvider recurringProvider;
 
     setUp(() async {
       db = await openDatabase(
         inMemoryDatabasePath,
-        version: 7,
+        version: 8,
         onCreate: (db, version) async {
           await DatabaseHelper.instance.createDBForTesting(db);
         },
@@ -51,8 +53,10 @@ void main() {
       ruleProvider = CategoryRuleProvider();
       txProvider = TransactionProvider();
       settingsProvider = SettingsProvider();
+      recurringProvider = RecurringRuleProvider();
       await catProvider.loadData();
       await ruleProvider.loadRules();
+      await recurringProvider.loadRules();
       await txProvider.loadCurrentMonth();
     });
 
@@ -66,6 +70,7 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: catProvider),
           ChangeNotifierProvider.value(value: ruleProvider),
+          ChangeNotifierProvider.value(value: recurringProvider),
           ChangeNotifierProvider.value(value: txProvider),
           ChangeNotifierProvider.value(value: settingsProvider),
         ],

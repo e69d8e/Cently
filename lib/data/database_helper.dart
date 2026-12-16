@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 import '../models/category.dart';
 import '../models/category_rule.dart';
 import '../models/preset_item.dart';
+import '../models/recurring_rule.dart';
 import '../models/transaction_record.dart';
 import 'default_data.dart';
 
@@ -27,7 +28,7 @@ class DatabaseHelper {
 
   @visibleForTesting
   Future<void> createDBForTesting(Database db) async {
-    await _createDB(db, 7);
+    await _createDB(db, 8);
   }
 
   @visibleForTesting
@@ -67,7 +68,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 7,
+      version: 8,
       onConfigure: _configureDB,
       onCreate: _createDB,
       onUpgrade: _onUpgradeDB,
@@ -137,6 +138,11 @@ class DatabaseHelper {
         'CREATE INDEX IF NOT EXISTS idx_category_rules_priority ON category_rules(type, isEnabled, priority ASC);',
       );
       await _seedDefaultCategoryRules(db);
+    }
+
+    if (oldVersion < 8) {
+      // 自动续费规则表（到期自动记账）
+      await _createRecurringRulesTable(db);
     }
   }
 
@@ -209,7 +215,10 @@ class DatabaseHelper {
       )
     ''');
 
-    // 6. Create indices for high-frequency queries
+    // 6. Recurring rules table (auto-renew, auto-record on due dates)
+    await _createRecurringRulesTable(db);
+
+    // 7. Create indices for high-frequency queries
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_timestamp ON transactions(timestamp);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_categoryId ON transactions(categoryId);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_deletedAt ON transactions(deletedAt);');
@@ -220,9 +229,35 @@ class DatabaseHelper {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_externalId ON transactions(externalId);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_preset_items_categoryId ON preset_items(categoryId);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_category_rules_priority ON category_rules(type, isEnabled, priority ASC);');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_recurring_rules_enabled ON recurring_rules(isEnabled);');
 
     // Seed default data
     await _seedDefaultData(db);
+  }
+
+  /// 自动续费规则表；全新安装与 v7 -> v8 迁移共用。
+  Future<void> _createRecurringRulesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS recurring_rules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        amount REAL NOT NULL,
+        type TEXT NOT NULL,
+        categoryId TEXT NOT NULL,
+        categoryName TEXT NOT NULL,
+        frequency TEXT NOT NULL,
+        dayOfMonth INTEGER NOT NULL,
+        monthOfYear INTEGER NOT NULL,
+        startDate INTEGER NOT NULL,
+        remark TEXT,
+        isEnabled INTEGER NOT NULL,
+        lastChargedAt INTEGER,
+        createdAt INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_recurring_rules_enabled ON recurring_rules(isEnabled);',
+    );
   }
 
   Future<void> _seedDefaultData(Database db) async {
@@ -444,6 +479,68 @@ class DatabaseHelper {
     final db = await database;
     await db.delete('category_rules');
     await _seedDefaultCategoryRules(db);
+  }
+
+  // =================== RECURRING RULES (自动续费) ===================
+
+  Future<List<RecurringRule>> getAllRecurringRules({
+    bool enabledOnly = false,
+  }) async {
+    final db = await database;
+    final result = await db.query(
+      'recurring_rules',
+      where: enabledOnly ? 'isEnabled = 1' : null,
+      orderBy: 'createdAt ASC',
+    );
+    return result.map((map) => RecurringRule.fromMap(map)).toList();
+  }
+
+  Future<int> insertRecurringRule(RecurringRule rule) async {
+    final db = await database;
+    return db.insert(
+      'recurring_rules',
+      rule.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<int> updateRecurringRule(RecurringRule rule) async {
+    final db = await database;
+    return db.update(
+      'recurring_rules',
+      rule.toMap(),
+      where: 'id = ?',
+      whereArgs: [rule.id],
+    );
+  }
+
+  /// 仅推进「最近已处理扣款日期」游标，避免覆盖其他字段。
+  Future<int> updateRecurringRuleLastChargedAt(String id, DateTime date) async {
+    final db = await database;
+    return db.update(
+      'recurring_rules',
+      {
+        'lastChargedAt': DateTime(date.year, date.month, date.day)
+            .millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> deleteRecurringRule(String id) async {
+    final db = await database;
+    return db.delete('recurring_rules', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// 是否存在（含回收站中）带有指定外部标识的记录，用于防止自动续费重复记账。
+  Future<bool> hasTransactionWithExternalId(String externalId) async {
+    final db = await database;
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) AS count FROM transactions WHERE externalId = ?',
+      [externalId],
+    );
+    return (Sqflite.firstIntValue(result) ?? 0) > 0;
   }
 
   // =================== TRANSACTIONS ===================
@@ -685,6 +782,10 @@ class DatabaseHelper {
               data['categoryRules'] is List) {
             batch.delete('category_rules');
           }
+          if (data.containsKey('recurringRules') &&
+              data['recurringRules'] is List) {
+            batch.delete('recurring_rules');
+          }
         }
       }
 
@@ -750,12 +851,29 @@ class DatabaseHelper {
         }
       }
 
+      int recurringCount = 0;
+      if (data.containsKey('recurringRules') && data['recurringRules'] is List) {
+        final recurringList = data['recurringRules'] as List;
+        for (final item in recurringList) {
+          if (item is Map) {
+            final rule = RecurringRule.fromMap(Map<String, dynamic>.from(item));
+            batch.insert(
+              'recurring_rules',
+              rule.toMap(),
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+            recurringCount++;
+          }
+        }
+      }
+
       await batch.commit(noResult: true);
 
       return ImportSummary(
         categoriesCount: catCount,
         presetsCount: presetCount,
         transactionsCount: txCount,
+        recurringRulesCount: recurringCount,
         isSuccess: true,
       );
     } catch (e) {
@@ -809,6 +927,7 @@ class ImportSummary {
   final int categoriesCount;
   final int presetsCount;
   final int transactionsCount;
+  final int recurringRulesCount;
   final bool isSuccess;
   final String? message;
 
@@ -816,8 +935,8 @@ class ImportSummary {
     required this.categoriesCount,
     required this.presetsCount,
     required this.transactionsCount,
+    this.recurringRulesCount = 0,
     required this.isSuccess,
     this.message,
   });
 }
-
