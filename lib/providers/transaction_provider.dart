@@ -726,7 +726,7 @@ class TransactionProvider extends ChangeNotifier {
 
     final data = {
       'app': 'Cently',
-      'version': '1.0.7',
+      'version': '1.0.8',
       'exportTime': DateTime.now().toIso8601String(),
       'exportScope': month == null ? 'all' : 'month',
       if (month != null)
