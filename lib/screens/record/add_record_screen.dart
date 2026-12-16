@@ -75,9 +75,9 @@ class AddRecordScreen extends StatefulWidget {
             content: Text(
               result.isEdit
                   ? '已保存修改「${result.record.name}」'
-                  : '已记一笔「${result.record.name}」 ¥${CurrencyFormat.format(result.record.amount)}',
+                  : '已记一笔「${result.record.name}」 ${CurrencyFormat.format(result.record.amount)}',
             ),
-            duration: const Duration(milliseconds: 3000),
+            duration: const Duration(milliseconds: 1500),
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
             dismissDirection: DismissDirection.horizontal,
@@ -602,7 +602,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
         _amountError = null;
         _enableRecurring = false;
         _recurringFrequency = RecurringFrequency.monthly;
-        _saveNotice = '已记录：${saved.name} ¥${saved.amount.toStringAsFixed(2)}';
+        _saveNotice =
+            '已记录：${saved.name} ${CurrencyFormat.format(saved.amount)}';
       });
     }
   }
