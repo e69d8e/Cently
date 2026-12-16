@@ -10,7 +10,7 @@
 ```bash
 flutter pub get                                  # 安装依赖
 flutter analyze                                  # 静态分析（CI 门禁，需零告警）
-flutter test                                     # 全部测试（当前 160 项，CI 门禁）
+flutter test                                     # 全部测试（当前 161 项，CI 门禁）
 flutter test test/unit/transaction_provider_test.dart   # 单跑一个测试文件
 flutter run -d macos                             # 本地调试（也可 -d chrome 等）
 ```
