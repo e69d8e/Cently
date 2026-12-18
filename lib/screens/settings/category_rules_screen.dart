@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/bill_import_item.dart';
@@ -52,23 +53,33 @@ class _CategoryRulesScreenState extends State<CategoryRulesScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('恢复默认分类规则？'),
-        content: const Text(
-          '这将把所有自动分类规则重置为初始内置规则，您自定义的规则会被清除。已导入的历史账单不受影响。',
-        ),
+        content: const Text('这将把所有自动分类规则重置为初始内置规则，您自定义的规则会被清除。已导入的历史账单不受影响。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.of(ctx).expenseFill,
+              foregroundColor: AppColors.of(ctx).onExpenseFill,
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await provider.resetToDefault();
+              try {
+                await provider.resetToDefault();
+              } catch (e) {
+                debugPrint('恢复默认规则失败: $e');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('恢复默认失败，请重试')));
+                }
+                return;
+              }
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已恢复默认自动分类规则')),
-                );
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('已恢复默认自动分类规则')));
               }
             },
             child: const Text('确认恢复'),
@@ -215,7 +226,7 @@ class _CategoryRulesScreenState extends State<CategoryRulesScreen>
                 size: 14,
                 color: isDark
                     ? AppColors.textTertiaryDark
-                    : AppColors.textTertiary,
+                    : AppColors.of(context).textTertiary,
               ),
               const SizedBox(width: 4),
               Expanded(
@@ -225,7 +236,7 @@ class _CategoryRulesScreenState extends State<CategoryRulesScreen>
                     fontSize: 11,
                     color: isDark
                         ? AppColors.textTertiaryDark
-                        : AppColors.textTertiary,
+                        : AppColors.of(context).textTertiary,
                   ),
                 ),
               ),
@@ -239,6 +250,7 @@ class _CategoryRulesScreenState extends State<CategoryRulesScreen>
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             itemCount: rules.length,
             onReorderItem: (oldIndex, newIndex) {
+              HapticFeedback.selectionClick();
               ruleProvider.reorderRules(type, oldIndex, newIndex);
             },
             itemBuilder: (context, index) {
@@ -248,142 +260,164 @@ class _CategoryRulesScreenState extends State<CategoryRulesScreen>
               return ReorderableDelayedDragStartListener(
                 key: ValueKey(rule.id),
                 index: index,
-                child: Opacity(
-                  opacity: rule.isEnabled ? 1.0 : 0.56,
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: Material(
-                      color: isDark
-                          ? AppColors.surfaceDark
-                          : AppColors.surfaceLight,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(
-                          color: isDark
-                              ? AppColors.borderDark
-                              : AppColors.borderLight,
-                          width: 1,
-                        ),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Material(
+                    color: rule.isEnabled
+                        ? (isDark
+                              ? AppColors.surfaceDark
+                              : AppColors.surfaceLight)
+                        : (isDark
+                              ? AppColors.surfaceMutedDark
+                              : AppColors.surfaceMutedLight),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(
+                        color: isDark
+                            ? AppColors.borderDark
+                            : AppColors.borderLight,
+                        width: 1,
                       ),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: () => EditCategoryRuleSheet.show(
-                          context,
-                          initialRule: rule,
-                          defaultType: type,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-                          child: Row(
-                            children: [
-                              CategoryIconWidget(
-                                iconKey: cat?.iconKey ?? 'category',
-                                color:
-                                    cat?.color ??
-                                    (isDark
-                                        ? AppColors.textTertiaryDark
-                                        : AppColors.textTertiary),
-                                size: 40,
-                                iconSize: 20,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      rule.keyword,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 14,
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => EditCategoryRuleSheet.show(
+                        context,
+                        initialRule: rule,
+                        defaultType: type,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                        child: Row(
+                          children: [
+                            CategoryIconWidget(
+                              iconKey: cat?.iconKey ?? 'category',
+                              color:
+                                  cat?.color ??
+                                  (isDark
+                                      ? AppColors.textTertiaryDark
+                                      : AppColors.of(context).textTertiary),
+                              size: 40,
+                              iconSize: 20,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    rule.keyword,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      _buildMetaBadge(
+                                        label: cat?.name ?? '原分类已删除',
+                                        bgColor: cat != null
+                                            ? cat.color.withValues(alpha: 0.12)
+                                            : (isDark
+                                                  ? AppColors.expenseBgDark
+                                                  : AppColors.expenseBg),
+                                        textColor: cat != null
+                                            ? AppColors.categoryInk(
+                                                cat.color,
+                                                isDark: isDark,
+                                              )
+                                            : (isDark
+                                                  ? AppColors.expenseTextDark
+                                                  : AppColors.expenseText),
                                       ),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      children: [
+                                      if (rule.targetName != null &&
+                                          rule.targetName!.isNotEmpty)
                                         _buildMetaBadge(
-                                          label: cat?.name ?? '原分类已删除',
-                                          bgColor: cat != null
-                                              ? cat.color.withValues(alpha: 0.12)
-                                              : (isDark
-                                                    ? AppColors.expenseBgDark
-                                                    : AppColors.expenseBg),
-                                          textColor: cat != null
-                                              ? cat.color
-                                              : (isDark
-                                                    ? AppColors.expenseTextDark
-                                                    : AppColors.expenseText),
+                                          label: '命名：${rule.targetName}',
+                                          bgColor: isDark
+                                              ? AppColors.balanceBgDark
+                                              : AppColors.balanceBg,
+                                          textColor: isDark
+                                              ? AppColors.balanceTextDark
+                                              : AppColors.of(context).balance,
                                         ),
-                                        if (rule.targetName != null &&
-                                            rule.targetName!.isNotEmpty)
-                                          _buildMetaBadge(
-                                            label: '命名：${rule.targetName}',
-                                            bgColor: isDark
-                                                ? AppColors.balanceBgDark
-                                                : AppColors.balanceBg,
-                                            textColor: isDark
-                                                ? AppColors.balanceTextDark
-                                                : AppColors.balance,
-                                          ),
-                                        if (rule.matchField !=
-                                            RuleMatchField.all)
-                                          _buildMetaBadge(
-                                            label: rule.matchField.displayName,
-                                            bgColor: isDark
-                                                ? AppColors.surfaceMutedDark
-                                                : AppColors.surfaceMutedLight,
-                                            textColor: isDark
-                                                ? AppColors.textSecondaryDark
-                                                : AppColors.textSecondary,
-                                          ),
-                                        if (rule.billSource !=
-                                            RuleBillSource.all)
-                                          _buildMetaBadge(
-                                            label: rule.billSource.displayName,
-                                            bgColor: isDark
-                                                ? AppColors.surfaceMutedDark
-                                                : AppColors.surfaceMutedLight,
-                                            textColor: isDark
-                                                ? AppColors.textSecondaryDark
-                                                : AppColors.textSecondary,
-                                          ),
-                                        if (rule.isRegex)
-                                          _buildMetaBadge(
-                                            label: '正则',
-                                            bgColor: isDark
-                                                ? AppColors.warningBgDark
-                                                : AppColors.warningBg,
-                                            textColor: isDark
-                                                ? AppColors.warningTextDark
-                                                : AppColors.warningText,
-                                          ),
-                                        if (rule.isDefault)
-                                          _buildMetaBadge(
-                                            label: '内置',
-                                            bgColor: isDark
-                                                ? AppColors.surfaceMutedDark
-                                                : AppColors.surfaceMutedLight,
-                                            textColor: isDark
-                                                ? AppColors.textTertiaryDark
-                                                : AppColors.textTertiary,
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
+                                      if (rule.matchField != RuleMatchField.all)
+                                        _buildMetaBadge(
+                                          label: rule.matchField.displayName,
+                                          bgColor: isDark
+                                              ? AppColors.surfaceMutedDark
+                                              : AppColors.surfaceMutedLight,
+                                          textColor: isDark
+                                              ? AppColors.textSecondaryDark
+                                              : AppColors.of(context)
+                                                    .textSecondary,
+                                        ),
+                                      if (rule.billSource != RuleBillSource.all)
+                                        _buildMetaBadge(
+                                          label: rule.billSource.displayName,
+                                          bgColor: isDark
+                                              ? AppColors.surfaceMutedDark
+                                              : AppColors.surfaceMutedLight,
+                                          textColor: isDark
+                                              ? AppColors.textSecondaryDark
+                                              : AppColors.of(context)
+                                                    .textSecondary,
+                                        ),
+                                      if (rule.isRegex)
+                                        _buildMetaBadge(
+                                          label: '正则',
+                                          bgColor: isDark
+                                              ? AppColors.warningBgDark
+                                              : AppColors.warningBg,
+                                          textColor: isDark
+                                              ? AppColors.warningTextDark
+                                              : AppColors.warningText,
+                                        ),
+                                      if (rule.isDefault)
+                                        _buildMetaBadge(
+                                          label: '内置',
+                                          bgColor: isDark
+                                              ? AppColors.surfaceMutedDark
+                                              : AppColors.surfaceMutedLight,
+                                          textColor: isDark
+                                              ? AppColors.textTertiaryDark
+                                              : AppColors.of(context)
+                                                    .textTertiary,
+                                        ),
+                                    ],
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 6),
-                              Switch(
+                            ),
+                            const SizedBox(width: 6),
+                            Semantics(
+                              label: '启用规则「${rule.keyword}」',
+                              child: Switch(
                                 value: rule.isEnabled,
-                                onChanged: (val) =>
-                                    ruleProvider.toggleRule(rule.id, val),
+                                onChanged: (val) async {
+                                  HapticFeedback.selectionClick();
+                                  try {
+                                    await ruleProvider.toggleRule(rule.id, val);
+                                  } catch (e) {
+                                    debugPrint('切换自动分类规则失败: $e');
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            const SnackBar(
+                                              content: Text('更新规则状态失败，请重试'),
+                                            ),
+                                          );
+                                    }
+                                  }
+                                },
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -603,7 +637,7 @@ class _RuleTestMatchSheetState extends State<_RuleTestMatchSheet> {
                         fontSize: 13,
                         color: isDark
                             ? AppColors.textSecondaryDark
-                            : AppColors.textSecondary,
+                            : AppColors.of(context).textSecondary,
                       ),
                     )
                   : Row(
@@ -613,8 +647,8 @@ class _RuleTestMatchSheetState extends State<_RuleTestMatchSheet> {
                           color:
                               matchedCat?.color ??
                               (outcome.isFallback
-                                  ? AppColors.warning
-                                  : AppColors.income),
+                                  ? AppColors.of(context).warning
+                                  : AppColors.of(context).income),
                           size: 40,
                           iconSize: 20,
                         ),

@@ -19,14 +19,7 @@ import '../../widgets/empty_state.dart';
 import '../main_navigation_screen.dart';
 import 'category_rules_screen.dart';
 
-enum _ImportPreviewFilter {
-  all,
-  selected,
-  fallback,
-  expense,
-  income,
-  warning,
-}
+enum _ImportPreviewFilter { all, selected, fallback, expense, income, warning }
 
 /// 微信 / 支付宝账单 CSV 一键导入页面。
 ///
@@ -110,9 +103,8 @@ class _BillImportScreenState extends State<BillImportScreen> {
       final text = data?.text;
       if (text == null || text.trim().isEmpty) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('剪贴板中没有文本内容')),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('剪贴板中没有文本内容')));
         }
         return;
       }
@@ -273,9 +265,8 @@ class _BillImportScreenState extends State<BillImportScreen> {
     if (_isImporting) return;
     final selectedCount = _candidates.where((c) => c.selected).length;
     if (selectedCount == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请至少勾选一笔要导入的账单')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请至少勾选一笔要导入的账单')));
       return;
     }
 
@@ -294,9 +285,12 @@ class _BillImportScreenState extends State<BillImportScreen> {
         context: context,
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.check_circle_rounded, color: AppColors.income),
+              Icon(
+                Icons.check_circle_rounded,
+                color: AppColors.of(context).income,
+              ),
               SizedBox(width: 8),
               Text('账单导入完成'),
             ],
@@ -350,9 +344,8 @@ class _BillImportScreenState extends State<BillImportScreen> {
       debugPrint('Error importing CSV bills: $e');
       if (mounted) {
         setState(() => _isImporting = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('导入账单失败：$e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导入账单失败：$e')));
       }
     }
   }
@@ -424,40 +417,70 @@ class _BillImportScreenState extends State<BillImportScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasLoadedBill = _parseResult != null && _parseResult!.isSuccess;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('微信 / 支付宝账单导入'),
-        actions: [
-          IconButton(
-            tooltip: '自动分类规则',
-            icon: const Icon(Icons.auto_fix_high_rounded),
-            onPressed: _openRulesScreen,
-          ),
-          if (hasLoadedBill)
-            IconButton(
-              tooltip: '重新选择文件',
-              icon: const Icon(Icons.folder_open_rounded),
-              onPressed: _isImporting ? null : _pickCsvFile,
-            ),
-        ],
-      ),
-      body: _isParsing
-          ? const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 12),
-                  Text('正在解析账单并匹配分类规则...'),
-                ],
+    // 已解析出预览但尚未导入时，返回键先确认，避免误触丢失整份预览。
+    return PopScope(
+      canPop: !hasLoadedBill && !_isImporting,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _isImporting) return;
+        final discard = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('放弃本次导入？'),
+            content: const Text('已解析的账单预览不会保存，下次需要重新选择文件。'),
+            actions: [
+              TextButton(
+                autofocus: true,
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('继续导入'),
               ),
-            )
-          : (hasLoadedBill
-                ? _buildPreviewBody(context, isDark)
-                : _buildPickerBody(context, isDark)),
-      bottomNavigationBar: hasLoadedBill && _candidates.isNotEmpty
-          ? _buildBottomImportBar(context, isDark)
-          : null,
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.of(ctx).expenseFill,
+                  foregroundColor: AppColors.of(ctx).onExpenseFill,
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('放弃'),
+              ),
+            ],
+          ),
+        );
+        if (discard == true && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('微信 / 支付宝账单导入'),
+          actions: [
+            IconButton(
+              tooltip: '自动分类规则',
+              icon: const Icon(Icons.auto_fix_high_rounded),
+              onPressed: _openRulesScreen,
+            ),
+            if (hasLoadedBill)
+              IconButton(
+                tooltip: '重新选择文件',
+                icon: const Icon(Icons.folder_open_rounded),
+                onPressed: _isImporting ? null : _pickCsvFile,
+              ),
+          ],
+        ),
+        body: _isParsing
+            ? const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('正在解析账单并匹配分类规则...'),
+                  ],
+                ),
+              )
+            : (hasLoadedBill
+                  ? _buildPreviewBody(context, isDark)
+                  : _buildPickerBody(context, isDark)),
+        bottomNavigationBar: hasLoadedBill && _candidates.isNotEmpty
+            ? _buildBottomImportBar(context, isDark)
+            : null,
+      ),
     );
   }
 
@@ -510,7 +533,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                               fontSize: 12,
                               color: isDark
                                   ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondary,
+                                  : AppColors.of(context).textSecondary,
                             ),
                           ),
                         ],
@@ -541,7 +564,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                           : AppColors.balanceBg,
                       fgColor: isDark
                           ? AppColors.balanceTextDark
-                          : AppColors.balance,
+                          : AppColors.of(context).balance,
                     ),
                     _buildPlatformPill(
                       label: '自动兼容 GBK / UTF-8',
@@ -551,7 +574,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                           : AppColors.surfaceMutedLight,
                       fgColor: isDark
                           ? AppColors.textSecondaryDark
-                          : AppColors.textSecondary,
+                          : AppColors.of(context).textSecondary,
                     ),
                   ],
                 ),
@@ -588,7 +611,10 @@ class _BillImportScreenState extends State<BillImportScreen> {
                         ),
                         onPressed: _pasteFromClipboard,
                         icon: const Icon(Icons.content_paste_rounded, size: 16),
-                        label: const Text('剪贴板粘贴'),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('剪贴板粘贴'),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -599,7 +625,10 @@ class _BillImportScreenState extends State<BillImportScreen> {
                         ),
                         onPressed: _openRulesScreen,
                         icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-                        label: Text('规则 (${ruleProvider.enabledRulesCount})'),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('规则 (${ruleProvider.enabledRulesCount})'),
+                        ),
                       ),
                     ),
                   ],
@@ -680,7 +709,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                     height: 1.45,
                     color: isDark
                         ? AppColors.textTertiaryDark
-                        : AppColors.textTertiary,
+                        : AppColors.of(context).textTertiary,
                   ),
                 ),
               ],
@@ -708,12 +737,14 @@ class _BillImportScreenState extends State<BillImportScreen> {
         children: [
           Icon(icon, size: 14, color: fgColor),
           const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: fgColor,
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: fgColor,
+              ),
             ),
           ),
         ],
@@ -741,7 +772,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
             height: 1.5,
             color: isDark
                 ? AppColors.textSecondaryDark
-                : AppColors.textSecondary,
+                : AppColors.of(context).textSecondary,
           ),
         ),
       ],
@@ -839,7 +870,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                                   : AppColors.incomeText)
                             : (isDark
                                   ? AppColors.balanceTextDark
-                                  : AppColors.balance),
+                                  : AppColors.of(context).balance),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -871,7 +902,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                               fontSize: 10,
                               color: isDark
                                   ? AppColors.textTertiaryDark
-                                  : AppColors.textTertiary,
+                                  : AppColors.of(context).textTertiary,
                             ),
                           ),
                         ),
@@ -885,7 +916,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                         fontSize: 11,
                         color: isDark
                             ? AppColors.textSecondaryDark
-                            : AppColors.textSecondary,
+                            : AppColors.of(context).textSecondary,
                       ),
                     ),
                   ],
@@ -909,7 +940,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                             value: '$selectedCount 笔',
                             valueColor: isDark
                                 ? AppColors.textPrimaryDark
-                                : AppColors.textPrimary,
+                                : AppColors.of(context).textPrimary,
                             isDark: isDark,
                           ),
                         ),
@@ -945,7 +976,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                           size: 14,
                           color: isDark
                               ? AppColors.textTertiaryDark
-                              : AppColors.textTertiary,
+                              : AppColors.of(context).textTertiary,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -959,7 +990,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                               fontSize: 11,
                               color: isDark
                                   ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondary,
+                                  : AppColors.of(context).textSecondary,
                             ),
                           ),
                         ),
@@ -967,7 +998,9 @@ class _BillImportScreenState extends State<BillImportScreen> {
                           TextButton(
                             style: TextButton.styleFrom(
                               visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
                             ),
                             onPressed: () =>
                                 _showSkippedRowsDialog(parseResult.skippedRows),
@@ -1040,7 +1073,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                   fontSize: 11,
                   color: isDark
                       ? AppColors.textTertiaryDark
-                      : AppColors.textTertiary,
+                      : AppColors.of(context).textTertiary,
                 ),
               ),
               const Spacer(),
@@ -1118,7 +1151,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
             fontSize: 11,
             color: isDark
                 ? AppColors.textSecondaryDark
-                : AppColors.textSecondary,
+                : AppColors.of(context).textSecondary,
           ),
         ),
       ],
@@ -1149,7 +1182,8 @@ class _BillImportScreenState extends State<BillImportScreen> {
         : (isDark ? AppColors.incomeTextDark : AppColors.incomeText);
 
     return Opacity(
-      opacity: item.selected ? 1.0 : 0.62,
+      // 未勾选行保留可辨识的弱化，但 0.8 以上才撑得住 4.5:1 的文字对比。
+      opacity: item.selected ? 1.0 : 0.8,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
@@ -1180,7 +1214,9 @@ class _BillImportScreenState extends State<BillImportScreen> {
                     iconKey: cat?.iconKey ?? 'category',
                     color:
                         cat?.color ??
-                        (isExpense ? AppColors.expense : AppColors.income),
+                        (isExpense
+                            ? AppColors.of(context).expense
+                            : AppColors.of(context).income),
                     size: 38,
                     iconSize: 19,
                   ),
@@ -1226,7 +1262,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                           fontSize: 11,
                           color: isDark
                               ? AppColors.textSecondaryDark
-                              : AppColors.textSecondary,
+                              : AppColors.of(context).textSecondary,
                         ),
                       ),
                       if (item.row.goods.isNotEmpty &&
@@ -1241,7 +1277,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                             fontSize: 11,
                             color: isDark
                                 ? AppColors.textTertiaryDark
-                                : AppColors.textTertiary,
+                                : AppColors.of(context).textTertiary,
                           ),
                         ),
                       ],
@@ -1360,7 +1396,7 @@ class _BillImportScreenState extends State<BillImportScreen> {
                         fontSize: 11,
                         color: isDark
                             ? AppColors.textTertiaryDark
-                            : AppColors.textTertiary,
+                            : AppColors.of(context).textTertiary,
                       ),
                     ),
                   ],
@@ -1486,9 +1522,8 @@ class _EditImportCandidateSheetState extends State<_EditImportCandidateSheet> {
         debugPrint('Error creating rule during bill import: $e');
         if (mounted) {
           setState(() => _saving = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('创建规则失败：$e')),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('创建规则失败：$e')));
         }
         return;
       }
@@ -1510,10 +1545,7 @@ class _EditImportCandidateSheetState extends State<_EditImportCandidateSheet> {
     if (mounted) {
       Navigator.pop(
         context,
-        _EditCandidateOutcome(
-          updatedCandidate: updated,
-          createdRule: newRule,
-        ),
+        _EditCandidateOutcome(updatedCandidate: updated, createdRule: newRule),
       );
     }
   }
@@ -1645,52 +1677,65 @@ class _EditImportCandidateSheetState extends State<_EditImportCandidateSheet> {
                       runSpacing: 8,
                       children: categories.map((cat) {
                         final selected = cat.id == _selectedCategoryId;
-                        return InkWell(
+                        return Semantics(
+                          button: true,
+                          selected: selected,
+                          label: cat.name,
+                          excludeSemantics: true,
                           onTap: () => setState(() {
                             _selectedCategoryId = cat.id;
                             _selectedCategoryName = cat.name;
                           }),
-                          borderRadius: BorderRadius.circular(12),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 140),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: selected
-                                  ? cat.color.withValues(alpha: 0.14)
-                                  : (isDark
-                                        ? AppColors.surfaceMutedDark
-                                        : AppColors.surfaceMutedLight),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: selected
-                                    ? cat.color
-                                    : Colors.transparent,
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                CategoryIconWidget(
-                                  iconKey: cat.iconKey,
-                                  color: cat.color,
-                                  size: 22,
-                                  iconSize: 13,
+                          child: InkWell(
+                            onTap: () => setState(() {
+                              _selectedCategoryId = cat.id;
+                              _selectedCategoryName = cat.name;
+                            }),
+                            borderRadius: BorderRadius.circular(12),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 44),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 140),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 9,
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  cat.name,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? cat.color.withValues(alpha: 0.14)
+                                      : (isDark
+                                            ? AppColors.surfaceMutedDark
+                                            : AppColors.surfaceMutedLight),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: selected
+                                        ? cat.color
+                                        : Colors.transparent,
+                                    width: 1.5,
                                   ),
                                 ),
-                              ],
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CategoryIconWidget(
+                                      iconKey: cat.iconKey,
+                                      color: cat.color,
+                                      size: 22,
+                                      iconSize: 13,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      cat.name,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         );
@@ -1709,6 +1754,8 @@ class _EditImportCandidateSheetState extends State<_EditImportCandidateSheet> {
                     const SizedBox(height: 6),
                     TextField(
                       controller: _nameController,
+                      textInputAction: TextInputAction.next,
+                      onTapOutside: (_) => FocusScope.of(context).unfocus(),
                       decoration: InputDecoration(
                         filled: true,
                         fillColor: isDark
@@ -1739,6 +1786,8 @@ class _EditImportCandidateSheetState extends State<_EditImportCandidateSheet> {
                       controller: _remarkController,
                       maxLines: 2,
                       minLines: 1,
+                      textInputAction: TextInputAction.done,
+                      onTapOutside: (_) => FocusScope.of(context).unfocus(),
                       decoration: InputDecoration(
                         filled: true,
                         fillColor: isDark
@@ -1854,9 +1903,7 @@ class _EditImportCandidateSheetState extends State<_EditImportCandidateSheet> {
                     ),
                     onPressed: _saving ? null : _confirm,
                     child: Text(
-                      _saving
-                          ? '保存中...'
-                          : (_createRule ? '保存并创建规则' : '确认修改'),
+                      _saving ? '保存中...' : (_createRule ? '保存并创建规则' : '确认修改'),
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -1886,7 +1933,7 @@ class _EditImportCandidateSheetState extends State<_EditImportCandidateSheet> {
                 fontSize: 12,
                 color: isDark
                     ? AppColors.textTertiaryDark
-                    : AppColors.textTertiary,
+                    : AppColors.of(context).textTertiary,
               ),
             ),
           ),

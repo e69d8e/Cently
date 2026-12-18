@@ -75,9 +75,7 @@ class CategoryRuleProvider extends ChangeNotifier {
     final sameTypeRules = _rules.where((r) => r.type == type).toList();
     final minPriority = sameTypeRules.isEmpty
         ? 0
-        : sameTypeRules
-              .map((r) => r.priority)
-              .reduce((a, b) => a < b ? a : b);
+        : sameTypeRules.map((r) => r.priority).reduce((a, b) => a < b ? a : b);
 
     final cleanedTargetName = targetName?.trim();
     final rule = CategoryRule(
@@ -186,6 +184,8 @@ class CategoryRuleProvider extends ChangeNotifier {
       _rebuildCaches();
     } catch (e) {
       debugPrint('Error resetting category rules: $e');
+      // 交由调用方提示失败，避免出错时仍显示「已恢复默认」。
+      rethrow;
     } finally {
       _isLoading = false;
       notifyListeners();

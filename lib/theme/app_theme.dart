@@ -70,6 +70,22 @@ class AppTheme {
         thickness: 1,
         space: 1,
       ),
+      // 关闭态 Switch 的轨道描边：默认取 outline（borderLight），在白底上只有 1.2:1，
+      // 这里改为次级文字色，保证控件边界 ≥3:1。
+      switchTheme: SwitchThemeData(
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled) ||
+              states.contains(WidgetState.selected)) {
+            return null;
+          }
+          return AppColors.textTertiary;
+        }),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return Colors.white;
+          if (states.contains(WidgetState.disabled)) return null;
+          return AppColors.textSecondary;
+        }),
+      ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -201,6 +217,22 @@ class AppTheme {
         color: AppColors.borderDark,
         thickness: 1,
         space: 1,
+      ),
+      switchTheme: SwitchThemeData(
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled) ||
+              states.contains(WidgetState.selected)) {
+            return null;
+          }
+          return AppColors.textTertiaryDark;
+        }),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.backgroundDark;
+          }
+          if (states.contains(WidgetState.disabled)) return null;
+          return AppColors.textSecondaryDark;
+        }),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,

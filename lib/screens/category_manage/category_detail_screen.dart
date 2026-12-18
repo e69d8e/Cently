@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/category.dart';
@@ -28,72 +29,142 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
 
   void _showAddPresetDialog(BuildContext context, CategoryProvider provider) {
     _newPresetController.clear();
+    // 状态对象必须建在 builder 外：每次重建都新建的话，错误提示一帧都活不过。
+    final st = _PresetDialogState();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('添加预设名称'),
-        content: TextField(
-          controller: _newPresetController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: '如：下午茶、加油费、房租',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final name = _newPresetController.text.trim();
-              if (name.isNotEmpty) {
-                await provider.addPresetItem(
-                  categoryId: widget.category.id,
-                  name: name,
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
-              }
-            },
-            child: const Text('添加'),
-          ),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            title: const Text('添加预设名称'),
+            content: TextField(
+              controller: _newPresetController,
+              autofocus: true,
+              onChanged: (_) {
+                if (st.error != null) setDialogState(() => st.error = null);
+              },
+              decoration: InputDecoration(
+                labelText: '预设名称',
+                hintText: '如：下午茶、加油费、房租',
+                errorText: st.error,
+                errorMaxLines: 2,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: st.saving ? null : () => Navigator.pop(ctx),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: st.saving
+                    ? null
+                    : () async {
+                        final name = _newPresetController.text.trim();
+                        if (name.isEmpty) {
+                          setDialogState(() => st.error = '请输入预设名称');
+                          return;
+                        }
+                        if (name.length > 10) {
+                          setDialogState(() => st.error = '名称最多 10 个字');
+                          return;
+                        }
+                        final duplicated = provider
+                            .getPresetsForCategory(widget.category.id)
+                            .any((p) => p.name == name);
+                        if (duplicated) {
+                          setDialogState(() => st.error = '该分类下已有同名预设');
+                          return;
+                        }
+                        setDialogState(() => st.saving = true);
+                        try {
+                          await provider.addPresetItem(
+                            categoryId: widget.category.id,
+                            name: name,
+                          );
+                        } catch (e) {
+                          debugPrint('添加预设失败: $e');
+                          if (ctx.mounted) {
+                            setDialogState(() {
+                              st.saving = false;
+                              st.error = '添加失败，请重试';
+                            });
+                          }
+                          return;
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                child: st.saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('添加'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  void _showEditPresetDialog(
+  /// 删除预设后给出 4 秒「撤销」窗口：这是高频误触的位置，且删除不可逆。
+  Future<void> _deletePresetWithUndo(
+    BuildContext context,
+    CategoryProvider provider,
+    String categoryId,
+    PresetItem item,
+  ) async {
+    try {
+      await provider.deletePresetItem(categoryId, item.id);
+    } catch (e) {
+      debugPrint('删除预设失败: $e');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('删除失败，请重试')));
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已删除「${item.name}」'),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => provider.restorePresetItem(item),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _showEditPresetDialog(
     BuildContext context,
     CategoryProvider provider,
     PresetItem item,
   ) {
-    final controller = TextEditingController(text: item.name);
-    showDialog(
+    return showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('修改预设名称'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final name = controller.text.trim();
-              if (name.isNotEmpty) {
-                await provider.updatePresetItem(item.copyWith(name: name));
-                if (ctx.mounted) Navigator.pop(ctx);
-              }
-            },
-            child: const Text('保存'),
-          ),
-        ],
+      builder: (ctx) => _EditPresetNameDialog(
+        initialName: item.name,
+        onSave: (name) async {
+          if (name.isEmpty) return '请输入预设名称';
+          if (name.length > 10) return '名称最多 10 个字';
+          final duplicated = provider
+              .getPresetsForCategory(widget.category.id)
+              .any((p) => p.id != item.id && p.name == name);
+          if (duplicated) return '该分类下已有同名预设';
+          try {
+            await provider.updatePresetItem(item.copyWith(name: name));
+            return null;
+          } catch (e) {
+            debugPrint('修改预设失败: $e');
+            return '保存失败，请重试';
+          }
+        },
       ),
     );
   }
@@ -106,16 +177,32 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
         content: const Text('删除该分类将同时移除其下的所有预设名称。历史记账数据仍会保留原分类文字。'),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.pop(ctx),
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.of(ctx).expenseFill,
+              foregroundColor: AppColors.of(ctx).onExpenseFill,
+            ),
             onPressed: () async {
-              await provider.deleteCategory(widget.category.id);
-              if (ctx.mounted) {
-                Navigator.pop(ctx); // Close dialog
-                Navigator.pop(context); // Close detail screen
+              try {
+                await provider.deleteCategory(widget.category.id);
+                if (ctx.mounted) {
+                  Navigator.pop(ctx); // Close dialog
+                  Navigator.pop(context); // Close detail screen
+                }
+              } catch (e) {
+                debugPrint('删除分类失败: $e');
+                if (ctx.mounted) {
+                  Navigator.pop(ctx);
+                }
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('删除分类失败，请重试')));
+                }
               }
             },
             child: const Text('确认删除'),
@@ -151,9 +238,9 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
           ),
           IconButton(
             tooltip: '删除分类',
-            icon: const Icon(
+            icon: Icon(
               Icons.delete_outline_rounded,
-              color: AppColors.expense,
+              color: AppColors.of(context).expense,
             ),
             onPressed: () => _confirmDeleteCategory(context, catProvider),
           ),
@@ -229,7 +316,7 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                     fontWeight: FontWeight.w600,
                     color: isDark
                         ? AppColors.textSecondaryDark
-                        : AppColors.textSecondary,
+                        : AppColors.of(context).textSecondary,
                   ),
                 ),
                 Text(
@@ -238,7 +325,7 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                     fontSize: 12,
                     color: isDark
                         ? AppColors.textTertiaryDark
-                        : AppColors.textTertiary,
+                        : AppColors.of(context).textTertiary,
                   ),
                 ),
               ],
@@ -252,10 +339,10 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.label_off_outlined,
                           size: 40,
-                          color: AppColors.textTertiary,
+                          color: AppColors.of(context).textTertiary,
                         ),
                         const SizedBox(height: 12),
                         const Text('暂无预设名称'),
@@ -275,6 +362,7 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                     ),
                     itemCount: presets.length,
                     onReorderItem: (oldIndex, newIndex) {
+                      HapticFeedback.selectionClick();
                       catProvider.reorderPresetItems(
                         currentCat.id,
                         oldIndex,
@@ -317,7 +405,10 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: currentCat.color,
+                                    color: AppColors.categoryInk(
+                                      currentCat.color,
+                                      isDark: isDark,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -354,23 +445,23 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                                     minWidth: 44,
                                     minHeight: 44,
                                   ),
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.delete_outline_rounded,
                                     size: 18,
-                                    color: AppColors.expense,
+                                    color: AppColors.of(context).expense,
                                   ),
-                                  onPressed: () {
-                                    catProvider.deletePresetItem(
-                                      currentCat.id,
-                                      item.id,
-                                    );
-                                  },
+                                  onPressed: () => _deletePresetWithUndo(
+                                    context,
+                                    catProvider,
+                                    currentCat.id,
+                                    item,
+                                  ),
                                 ),
                                 const SizedBox(width: 4),
-                                const Icon(
+                                Icon(
                                   Icons.drag_handle_rounded,
                                   size: 20,
-                                  color: AppColors.textTertiary,
+                                  color: AppColors.of(context).textTertiary,
                                 ),
                               ],
                             ),
@@ -382,6 +473,100 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 添加预设弹层的临时状态（放在对象上，避免闭包里的布尔值被流分析当作常量）。
+class _PresetDialogState {
+  String? error;
+  bool saving = false;
+}
+
+/// 修改预设名称弹窗：自持 TextEditingController 生命周期，避免弹窗退场动画期间提前 dispose。
+class _EditPresetNameDialog extends StatefulWidget {
+  const _EditPresetNameDialog({
+    required this.initialName,
+    required this.onSave,
+  });
+
+  final String initialName;
+  final Future<String?> Function(String name) onSave;
+
+  @override
+  State<_EditPresetNameDialog> createState() => _EditPresetNameDialogState();
+}
+
+class _EditPresetNameDialogState extends State<_EditPresetNameDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final error = await widget.onSave(_controller.text.trim());
+    if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _saving = false;
+        _error = error;
+      });
+      return;
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('修改预设名称'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: '预设名称',
+          errorText: _error,
+          errorMaxLines: 2,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('保存'),
+        ),
+      ],
     );
   }
 }

@@ -40,6 +40,7 @@ class _DataBackupScreenState extends State<DataBackupScreen>
   final TextEditingController _importTextController = TextEditingController();
   bool _overwriteMode = false;
   bool _isImporting = false;
+  bool _isExporting = false;
 
   ExportScope _exportScope = ExportScope.all;
   DateTime _selectedExportMonth = DateTime(
@@ -83,6 +84,7 @@ class _DataBackupScreenState extends State<DataBackupScreen>
 
   void _pasteFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
     if (data?.text != null && data!.text!.isNotEmpty) {
       setState(() {
         _importTextController.text = data.text!;
@@ -117,6 +119,7 @@ class _DataBackupScreenState extends State<DataBackupScreen>
       if (file != null) {
         final bytes = await file.readAsBytes();
         final content = utf8.decode(bytes);
+        if (!mounted) return;
 
         if (content.trim().isNotEmpty) {
           setState(() {
@@ -140,7 +143,26 @@ class _DataBackupScreenState extends State<DataBackupScreen>
     }
   }
 
-  void _executeImport() async {
+  Rect? _shareOrigin() {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  Future<void> _runExport(Future<void> Function() action) async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
+  }
+
+  Future<void> _executeImport() async {
+    if (_isImporting) return;
     final text = _importTextController.text.trim();
     if (text.isEmpty) {
       ScaffoldMessenger.of(context)
@@ -179,17 +201,22 @@ class _DataBackupScreenState extends State<DataBackupScreen>
           content: Text(scopeDetail),
           actions: [
             TextButton(
+              autofocus: true,
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('取消'),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.of(ctx).expenseFill,
+                foregroundColor: AppColors.of(ctx).onExpenseFill,
+              ),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('确认覆盖'),
             ),
           ],
         ),
       );
+      if (!mounted) return;
       if (confirmed != true) return;
     }
 
@@ -197,28 +224,40 @@ class _DataBackupScreenState extends State<DataBackupScreen>
       _isImporting = true;
     });
 
-    final result = await txProvider.importFromJson(
-      text,
-      overwrite: _overwriteMode,
-    );
-    await catProvider.loadData();
-    await ruleProvider?.loadRules();
-    await _loadCounts();
+    dynamic result;
+    try {
+      result = await txProvider.importFromJson(text, overwrite: _overwriteMode);
+      await catProvider.loadData();
+      await ruleProvider?.loadRules();
+      await _loadCounts();
+    } catch (e) {
+      debugPrint('Error importing backup: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('导入失败，请检查备份格式后重试')));
+      }
+      return;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isImporting = false;
+        });
+      }
+    }
 
-    setState(() {
-      _isImporting = false;
-    });
-
-    if (!mounted) return;
+    if (!mounted || result == null) return;
 
     if (result.isSuccess) {
       final isSingle = preview.isSingleMonth && preview.targetMonth != null;
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.check_circle_rounded, color: AppColors.income),
+              Icon(
+                Icons.check_circle_rounded,
+                color: AppColors.of(context).income,
+              ),
               SizedBox(width: 8),
               Text('导入成功'),
             ],
@@ -227,9 +266,11 @@ class _DataBackupScreenState extends State<DataBackupScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('• 记账流水：${result.transactionsCount} 条'),
-              Text('• 分类类型：${result.categoriesCount} 个'),
-              Text('• 预设名称：${result.presetsCount} 个'),
+              Text('• 记账流水：新增 ${result.transactionsCount} 条'),
+              if (result.skippedTransactionsCount > 0)
+                Text('• 已存在、保留现有数据：${result.skippedTransactionsCount} 条'),
+              Text('• 分类类型：新增 ${result.categoriesCount} 个'),
+              Text('• 预设名称：新增 ${result.presetsCount} 个'),
               if (result.recurringRulesCount > 0)
                 Text('• 自动续费：${result.recurringRulesCount} 个'),
               if (isSingle) Text('• 备份范围：${preview.targetMonth} (单月数据)'),
@@ -239,6 +280,8 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                     ? (isSingle
                           ? '已覆盖恢复 ${preview.targetMonth} 流水，其他月份已保留。'
                           : '数据已全部覆盖还原。')
+                    : result.skippedTransactionsCount > 0
+                    ? '已追加本机没有的记录；与备份同 ID 的现有记录（含备份后修改过的）保持不变。'
                     : '数据已成功合并追加。',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
@@ -328,9 +371,12 @@ class _DataBackupScreenState extends State<DataBackupScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [_buildExportTab(isDark), _buildImportTab(isDark)],
+      body: PopScope(
+        canPop: !_isImporting,
+        child: TabBarView(
+          controller: _tabController,
+          children: [_buildExportTab(isDark), _buildImportTab(isDark)],
+        ),
       ),
     );
   }
@@ -477,7 +523,7 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                               fontSize: 12,
                               color: isDark
                                   ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondary,
+                                  : AppColors.of(context).textSecondary,
                             ),
                           ),
                         ],
@@ -535,28 +581,36 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                           ),
                         ),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: const Text('保存文件'),
-                        onPressed: () async {
-                          try {
-                            final uri = await txProvider.saveJsonFile(
-                              month: targetMonth,
-                            );
-                            if (uri != null && mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('已成功保存 JSON 备份文件'),
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-                            }
-                          } catch (e) {
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('保存文件失败: $e')),
-                              );
-                            }
-                          }
-                        },
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('保存文件'),
+                        ),
+                        onPressed: _isExporting
+                            ? null
+                            : () => _runExport(() async {
+                                try {
+                                  final uri = await txProvider.saveJsonFile(
+                                    month: targetMonth,
+                                  );
+                                  if (uri != null && mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('已成功保存 JSON 备份文件'),
+                                        duration: Duration(seconds: 2),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  debugPrint('Error saving JSON backup: $e');
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('保存文件失败，请重试'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              }),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -571,24 +625,42 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                           ),
                         ),
                         icon: const Icon(Icons.copy_rounded, size: 16),
-                        label: const Text('复制备份'),
-                        onPressed: () async {
-                          final json = await txProvider.exportAsJson(
-                            month: targetMonth,
-                          );
-                          await Clipboard.setData(ClipboardData(text: json));
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  isMonthScope
-                                      ? '已复制单月 JSON 备份到剪贴板'
-                                      : '已复制完整 JSON 备份到剪贴板',
-                                ),
-                              ),
-                            );
-                          }
-                        },
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('复制备份'),
+                        ),
+                        onPressed: _isExporting
+                            ? null
+                            : () => _runExport(() async {
+                                try {
+                                  final json = await txProvider.exportAsJson(
+                                    month: targetMonth,
+                                  );
+                                  await Clipboard.setData(
+                                    ClipboardData(text: json),
+                                  );
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          isMonthScope
+                                              ? '已复制单月 JSON 备份到剪贴板'
+                                              : '已复制完整 JSON 备份到剪贴板',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  debugPrint('Error copying JSON backup: $e');
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('复制备份失败，请重试'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              }),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -599,17 +671,23 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                         minimumSize: const Size(44, 44),
                       ),
                       icon: const Icon(Icons.share_outlined, size: 18),
-                      onPressed: () async {
-                        try {
-                          await txProvider.shareJsonFile(month: targetMonth);
-                        } catch (e) {
-                          if (mounted) {
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(SnackBar(content: Text('分享失败: $e')));
-                          }
-                        }
-                      },
+                      onPressed: _isExporting
+                          ? null
+                          : () => _runExport(() async {
+                              try {
+                                await txProvider.shareJsonFile(
+                                  month: targetMonth,
+                                  sharePositionOrigin: _shareOrigin(),
+                                );
+                              } catch (e) {
+                                debugPrint('Error sharing JSON backup: $e');
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('分享失败，请重试')),
+                                  );
+                                }
+                              }
+                            }),
                     ),
                     const SizedBox(width: 4),
                     IconButton.outlined(
@@ -619,12 +697,25 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                         minimumSize: const Size(44, 44),
                       ),
                       icon: const Icon(Icons.visibility_outlined, size: 18),
-                      onPressed: () async {
-                        final json = await txProvider.exportAsJson(
-                          month: targetMonth,
-                        );
-                        if (mounted) _showPreviewDialog('JSON 备份内容', json);
-                      },
+                      onPressed: _isExporting
+                          ? null
+                          : () => _runExport(() async {
+                              try {
+                                final json = await txProvider.exportAsJson(
+                                  month: targetMonth,
+                                );
+                                if (mounted) {
+                                  _showPreviewDialog('JSON 备份内容', json);
+                                }
+                              } catch (e) {
+                                debugPrint('Error previewing JSON backup: $e');
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('生成预览失败，请重试')),
+                                  );
+                                }
+                              }
+                            }),
                     ),
                   ],
                 ),
@@ -650,9 +741,9 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                         color: AppColors.income.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.table_chart_rounded,
-                        color: AppColors.income,
+                        color: AppColors.of(context).income,
                         size: 24,
                       ),
                     ),
@@ -679,7 +770,7 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                               fontSize: 12,
                               color: isDark
                                   ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondary,
+                                  : AppColors.of(context).textSecondary,
                             ),
                           ),
                         ],
@@ -730,28 +821,36 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                           ),
                         ),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: const Text('保存文件'),
-                        onPressed: () async {
-                          try {
-                            final uri = await txProvider.saveCsvFile(
-                              month: targetMonth,
-                            );
-                            if (uri != null && mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('已成功保存 CSV 表格文件'),
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-                            }
-                          } catch (e) {
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('保存文件失败: $e')),
-                              );
-                            }
-                          }
-                        },
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('保存文件'),
+                        ),
+                        onPressed: _isExporting
+                            ? null
+                            : () => _runExport(() async {
+                                try {
+                                  final uri = await txProvider.saveCsvFile(
+                                    month: targetMonth,
+                                  );
+                                  if (uri != null && mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('已成功保存 CSV 表格文件'),
+                                        duration: Duration(seconds: 2),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  debugPrint('Error saving CSV backup: $e');
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('保存文件失败，请重试'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              }),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -766,24 +865,42 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                           ),
                         ),
                         icon: const Icon(Icons.copy_rounded, size: 16),
-                        label: const Text('复制表格'),
-                        onPressed: () async {
-                          final csv = await txProvider.exportAsCsv(
-                            month: targetMonth,
-                          );
-                          await Clipboard.setData(ClipboardData(text: csv));
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  isMonthScope
-                                      ? '已复制单月 CSV 表格到剪贴板'
-                                      : '已复制 CSV 表格数据到剪贴板',
-                                ),
-                              ),
-                            );
-                          }
-                        },
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('复制表格'),
+                        ),
+                        onPressed: _isExporting
+                            ? null
+                            : () => _runExport(() async {
+                                try {
+                                  final csv = await txProvider.exportAsCsv(
+                                    month: targetMonth,
+                                  );
+                                  await Clipboard.setData(
+                                    ClipboardData(text: csv),
+                                  );
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          isMonthScope
+                                              ? '已复制单月 CSV 表格到剪贴板'
+                                              : '已复制 CSV 表格数据到剪贴板',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  debugPrint('Error copying CSV backup: $e');
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('复制表格失败，请重试'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              }),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -794,17 +911,23 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                         minimumSize: const Size(44, 44),
                       ),
                       icon: const Icon(Icons.share_outlined, size: 18),
-                      onPressed: () async {
-                        try {
-                          await txProvider.shareCsvFile(month: targetMonth);
-                        } catch (e) {
-                          if (mounted) {
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(SnackBar(content: Text('分享失败: $e')));
-                          }
-                        }
-                      },
+                      onPressed: _isExporting
+                          ? null
+                          : () => _runExport(() async {
+                              try {
+                                await txProvider.shareCsvFile(
+                                  month: targetMonth,
+                                  sharePositionOrigin: _shareOrigin(),
+                                );
+                              } catch (e) {
+                                debugPrint('Error sharing CSV backup: $e');
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('分享失败，请重试')),
+                                  );
+                                }
+                              }
+                            }),
                     ),
                     const SizedBox(width: 4),
                     IconButton.outlined(
@@ -814,12 +937,25 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                         minimumSize: const Size(44, 44),
                       ),
                       icon: const Icon(Icons.visibility_outlined, size: 18),
-                      onPressed: () async {
-                        final csv = await txProvider.exportAsCsv(
-                          month: targetMonth,
-                        );
-                        if (mounted) _showPreviewDialog('CSV 表格明细', csv);
-                      },
+                      onPressed: _isExporting
+                          ? null
+                          : () => _runExport(() async {
+                              try {
+                                final csv = await txProvider.exportAsCsv(
+                                  month: targetMonth,
+                                );
+                                if (mounted) {
+                                  _showPreviewDialog('CSV 表格明细', csv);
+                                }
+                              } catch (e) {
+                                debugPrint('Error previewing CSV backup: $e');
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('生成预览失败，请重试')),
+                                  );
+                                }
+                              }
+                            }),
                     ),
                   ],
                 ),
@@ -845,7 +981,7 @@ class _DataBackupScreenState extends State<DataBackupScreen>
             fontSize: 11,
             color: Theme.of(context).brightness == Brightness.dark
                 ? AppColors.textSecondaryDark
-                : AppColors.textSecondary,
+                : AppColors.of(context).textSecondary,
           ),
         ),
       ],
@@ -870,7 +1006,9 @@ class _DataBackupScreenState extends State<DataBackupScreen>
           child: ListTile(
             leading: Icon(
               Icons.receipt_long_rounded,
-              color: isDark ? AppColors.balanceTextDark : AppColors.balance,
+              color: isDark
+                  ? AppColors.balanceTextDark
+                  : AppColors.of(context).balance,
             ),
             title: const Text(
               '导入微信 / 支付宝账单 CSV？',
@@ -1043,7 +1181,7 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                           fontSize: 12,
                           color: isDark
                               ? AppColors.textSecondaryDark
-                              : AppColors.textSecondary,
+                              : AppColors.of(context).textSecondary,
                         ),
                       ),
                   ] else ...[
@@ -1078,101 +1216,111 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),
-                InkWell(
-                  onTap: () => setState(() => _overwriteMode = false),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          !_overwriteMode
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_off,
-                          color: !_overwriteMode
-                              ? Theme.of(context).colorScheme.primary
-                              : AppColors.textTertiary,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '合并追加导入 (推荐)',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                '保留当前已有数据，自动合并分类和预设，并追加新的记录',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isDark
-                                      ? AppColors.textSecondaryDark
-                                      : AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
+                Semantics(
+                  checked: !_overwriteMode,
+                  inMutuallyExclusiveGroup: true,
+                  label: '合并导入：保留当前数据，追加备份中的记录',
+                  child: InkWell(
+                    onTap: () => setState(() => _overwriteMode = false),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            !_overwriteMode
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_off,
+                            color: !_overwriteMode
+                                ? Theme.of(context).colorScheme.primary
+                                : AppColors.of(context).textTertiary,
+                            size: 20,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '合并追加导入 (推荐)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  '保留当前已有数据，自动合并分类和预设，并追加新的记录',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark
+                                        ? AppColors.textSecondaryDark
+                                        : AppColors.of(context).textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
                 const Divider(),
-                InkWell(
-                  onTap: () => setState(() => _overwriteMode = true),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _overwriteMode
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_off,
-                          color: _overwriteMode
-                              ? AppColors.expense
-                              : AppColors.textTertiary,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '完全覆盖恢复 (危险)',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                  color: AppColors.expense,
-                                ),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                '清空当前设备所有记录，完全还原为备份文件的状态',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isDark
-                                      ? AppColors.textSecondaryDark
-                                      : AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
+                Semantics(
+                  checked: _overwriteMode,
+                  inMutuallyExclusiveGroup: true,
+                  label: '完全覆盖恢复：清空当前设备所有记录',
+                  child: InkWell(
+                    onTap: () => setState(() => _overwriteMode = true),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _overwriteMode
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_off,
+                            color: _overwriteMode
+                                ? AppColors.of(context).expense
+                                : AppColors.of(context).textTertiary,
+                            size: 20,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '完全覆盖恢复 (危险)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                    color: AppColors.of(context).expense,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  '清空当前设备所有记录，完全还原为备份文件的状态',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark
+                                        ? AppColors.textSecondaryDark
+                                        : AppColors.of(context).textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1189,8 +1337,11 @@ class _DataBackupScreenState extends State<DataBackupScreen>
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
               backgroundColor: _overwriteMode
-                  ? AppColors.expense
+                  ? AppColors.of(context).expenseFill
                   : Theme.of(context).colorScheme.primary,
+              foregroundColor: _overwriteMode
+                  ? AppColors.of(context).onExpenseFill
+                  : Theme.of(context).colorScheme.onPrimary,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
               ),
@@ -1199,12 +1350,14 @@ class _DataBackupScreenState extends State<DataBackupScreen>
                 ? null
                 : _executeImport,
             icon: _isImporting
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: _overwriteMode
+                          ? AppColors.of(context).onExpenseFill
+                          : AppColors.of(context).onPrimary,
                     ),
                   )
                 : const Icon(Icons.file_upload_rounded),

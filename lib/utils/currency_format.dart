@@ -2,18 +2,26 @@ import 'package:intl/intl.dart';
 
 class CurrencyFormat {
   static final NumberFormat _formatter = NumberFormat('#,##0.00', 'en_US');
-  static final NumberFormat _compactFormatter = NumberFormat('#,##0.##', 'en_US');
+  static final NumberFormat _compactFormatter = NumberFormat(
+    '#,##0.##',
+    'en_US',
+  );
   static final RegExp _trailingZerosRegex = RegExp(r'0+$');
   static final RegExp _trailingDotRegex = RegExp(r'\.$');
 
+  /// 统一负数写法为「-¥12.50」（负号在货币符号前），账单列表与结余卡片保持一致。
   static String format(double amount, {bool showSymbol = true}) {
-    final formatted = _formatter.format(amount);
-    return showSymbol ? '¥$formatted' : formatted;
+    final negative = amount.isNegative && amount != 0;
+    final formatted = _formatter.format(amount.abs());
+    if (!showSymbol) return negative ? '-$formatted' : formatted;
+    return negative ? '-¥$formatted' : '¥$formatted';
   }
 
   static String formatCompact(double amount, {bool showSymbol = true}) {
-    final formatted = _compactFormatter.format(amount);
-    return showSymbol ? '¥$formatted' : formatted;
+    final negative = amount.isNegative && amount != 0;
+    final formatted = _compactFormatter.format(amount.abs());
+    if (!showSymbol) return negative ? '-$formatted' : formatted;
+    return negative ? '-¥$formatted' : '¥$formatted';
   }
 
   /// Format amount without thousand separators for calculators and text inputs (e.g. 1000, 1250.5, 1250.55)
@@ -23,7 +31,9 @@ class CurrencyFormat {
     }
     String str = amount.toStringAsFixed(2);
     if (str.contains('.')) {
-      str = str.replaceAll(_trailingZerosRegex, '').replaceAll(_trailingDotRegex, '');
+      str = str
+          .replaceAll(_trailingZerosRegex, '')
+          .replaceAll(_trailingDotRegex, '');
     }
     return str;
   }
@@ -62,7 +72,11 @@ class CurrencyFormat {
 
       for (int i = 0; i < clean.length; i++) {
         final char = clean[i];
-        if (char == '+' || (char == '-' && i > 0 && clean[i - 1] != '+' && clean[i - 1] != '-')) {
+        if (char == '+' ||
+            (char == '-' &&
+                i > 0 &&
+                clean[i - 1] != '+' &&
+                clean[i - 1] != '-')) {
           if (currentNum.isNotEmpty) {
             final val = double.tryParse(currentNum) ?? 0.0;
             total = (currentOp == '+') ? (total + val) : (total - val);
@@ -160,4 +174,3 @@ class CurrencyFormat {
     return '"$escaped"';
   }
 }
-

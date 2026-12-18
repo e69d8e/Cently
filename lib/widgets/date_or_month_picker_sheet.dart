@@ -139,6 +139,7 @@ class _DateOrMonthPickerSheetState extends State<DateOrMonthPickerSheet> {
                 children: [
                   IconButton(
                     onPressed: _previousMonth,
+                    tooltip: '上个月',
                     icon: const Icon(Icons.chevron_left_rounded),
                   ),
                   Text(
@@ -150,6 +151,7 @@ class _DateOrMonthPickerSheetState extends State<DateOrMonthPickerSheet> {
                   ),
                   IconButton(
                     onPressed: _nextMonth,
+                    tooltip: '下个月',
                     icon: const Icon(Icons.chevron_right_rounded),
                   ),
                 ],
@@ -274,13 +276,17 @@ class _DateOrMonthPickerSheetState extends State<DateOrMonthPickerSheet> {
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: const ['一', '二', '三', '四', '五', '六', '日'].map((w) {
                   return Expanded(
-                    child: Center(
-                      child: Text(
-                        w,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textTertiary,
+                    child: Semantics(
+                      label: '星期$w',
+                      excludeSemantics: true,
+                      child: Center(
+                        child: Text(
+                          w,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.of(context).textTertiary,
+                          ),
                         ),
                       ),
                     ),
@@ -298,7 +304,7 @@ class _DateOrMonthPickerSheetState extends State<DateOrMonthPickerSheet> {
                   crossAxisCount: 7,
                   mainAxisSpacing: 6,
                   crossAxisSpacing: 6,
-                  childAspectRatio: 1.1,
+                  childAspectRatio: 0.95,
                 ),
                 itemCount: leadingEmptyCount + daysInMonth,
                 itemBuilder: (context, index) {
@@ -320,7 +326,12 @@ class _DateOrMonthPickerSheetState extends State<DateOrMonthPickerSheet> {
 
                   final hasRecord = activeRecordedDays.contains(day);
 
-                  return InkWell(
+                  return Semantics(
+                    button: true,
+                    selected: isSelectedDay,
+                    label:
+                        '$_displayMonth月$day日${isToday ? "，今天" : ""}${hasRecord ? "，有记账" : ""}',
+                    excludeSemantics: true,
                     onTap: () {
                       widget.onSelected(
                         DatePickerResult(
@@ -333,56 +344,70 @@ class _DateOrMonthPickerSheetState extends State<DateOrMonthPickerSheet> {
                         ),
                       );
                     },
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isSelectedDay
-                            ? Theme.of(context).colorScheme.primary
-                            : (isToday
-                                  ? (isDark
-                                        ? AppColors.surfaceMutedDark
-                                        : AppColors.surfaceMutedLight)
-                                  : Colors.transparent),
-                        borderRadius: BorderRadius.circular(10),
-                        border: isToday && !isSelectedDay
-                            ? Border.all(
-                                color: Theme.of(context).colorScheme.primary,
-                                width: 1.2,
-                              )
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            '$day',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: isSelectedDay || isToday
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: isSelectedDay
-                                  ? Colors.white
-                                  : (isDark
-                                        ? AppColors.textPrimaryDark
-                                        : AppColors.textPrimary),
+                    child: InkWell(
+                      onTap: () {
+                        widget.onSelected(
+                          DatePickerResult(
+                            selectedDate: DateTime(
+                              _displayYear,
+                              _displayMonth,
+                              day,
                             ),
+                            isDayMode: true,
                           ),
-                          if (hasRecord)
-                            Container(
-                              width: 4,
-                              height: 4,
-                              margin: const EdgeInsets.only(top: 2),
-                              decoration: BoxDecoration(
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isSelectedDay
+                              ? Theme.of(context).colorScheme.primary
+                              : (isToday
+                                    ? (isDark
+                                          ? AppColors.surfaceMutedDark
+                                          : AppColors.surfaceMutedLight)
+                                    : Colors.transparent),
+                          borderRadius: BorderRadius.circular(10),
+                          border: isToday && !isSelectedDay
+                              ? Border.all(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  width: 1.2,
+                                )
+                              : null,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              '$day',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: isSelectedDay || isToday
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
                                 color: isSelectedDay
-                                    ? Colors.white70
-                                    : AppColors.expense,
-                                shape: BoxShape.circle,
+                                    ? AppColors.of(context).onPrimary
+                                    : (isDark
+                                          ? AppColors.textPrimaryDark
+                                          : AppColors.textPrimary),
                               ),
-                            )
-                          else
-                            const SizedBox(height: 6),
-                        ],
+                            ),
+                            if (hasRecord)
+                              Container(
+                                width: 4,
+                                height: 4,
+                                margin: const EdgeInsets.only(top: 2),
+                                decoration: BoxDecoration(
+                                  color: isSelectedDay
+                                      ? AppColors.of(context).onPrimary
+                                      : AppColors.of(context).expense,
+                                  shape: BoxShape.circle,
+                                ),
+                              )
+                            else
+                              const SizedBox(height: 6),
+                          ],
+                        ),
                       ),
                     ),
                   );

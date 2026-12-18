@@ -25,8 +25,12 @@ class CategoryProvider extends ChangeNotifier {
 
   void _updateCategoryCaches() {
     _categoryMap = {for (final c in _categories) c.id: c};
-    _expenseCategories = _categories.where((c) => c.type == CategoryType.expense).toList(growable: false);
-    _incomeCategories = _categories.where((c) => c.type == CategoryType.income).toList(growable: false);
+    _expenseCategories = _categories
+        .where((c) => c.type == CategoryType.expense)
+        .toList(growable: false);
+    _incomeCategories = _categories
+        .where((c) => c.type == CategoryType.income)
+        .toList(growable: false);
   }
 
   Future<void> loadData() async {
@@ -94,13 +98,15 @@ class CategoryProvider extends ChangeNotifier {
     if (initialPresetNames != null && initialPresetNames.isNotEmpty) {
       final presetsToAdd = <PresetItem>[];
       for (int i = 0; i < initialPresetNames.length; i++) {
-        presetsToAdd.add(PresetItem(
-          id: '${newId}_preset_${_uuid.v4()}',
-          categoryId: newId,
-          name: initialPresetNames[i],
-          sortOrder: i,
-          isDefault: false,
-        ));
+        presetsToAdd.add(
+          PresetItem(
+            id: '${newId}_preset_${_uuid.v4()}',
+            categoryId: newId,
+            name: initialPresetNames[i],
+            sortOrder: i,
+            isDefault: false,
+          ),
+        );
       }
       await _db.insertPresetItemsBatch(presetsToAdd);
       _presetItemsMap[newId]!.addAll(presetsToAdd);
@@ -128,7 +134,11 @@ class CategoryProvider extends ChangeNotifier {
     return true;
   }
 
-  Future<void> reorderCategories(CategoryType type, int oldIndex, int newIndex) async {
+  Future<void> reorderCategories(
+    CategoryType type,
+    int oldIndex,
+    int newIndex,
+  ) async {
     final list = _categories.where((c) => c.type == type).toList();
     if (newIndex > oldIndex) {
       newIndex -= 1;
@@ -145,7 +155,9 @@ class CategoryProvider extends ChangeNotifier {
     await _db.updateCategoriesOrder(updatedList);
 
     // Update in-memory state without needing an extra round-trip select query
-    final otherTypeCategories = _categories.where((c) => c.type != type).toList();
+    final otherTypeCategories = _categories
+        .where((c) => c.type != type)
+        .toList();
     _categories = [...otherTypeCategories, ...updatedList]
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     _updateCategoryCaches();
@@ -195,7 +207,22 @@ class CategoryProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> reorderPresetItems(String categoryId, int oldIndex, int newIndex) async {
+  /// 撤销删除：按原 id 与排序写回，配合预设列表的「撤销」提示。
+  Future<void> restorePresetItem(PresetItem item) async {
+    await _db.insertPresetItem(item);
+    final list = _presetItemsMap.putIfAbsent(item.categoryId, () => []);
+    if (!list.any((p) => p.id == item.id)) {
+      list.add(item);
+      list.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    }
+    notifyListeners();
+  }
+
+  Future<void> reorderPresetItems(
+    String categoryId,
+    int oldIndex,
+    int newIndex,
+  ) async {
     final list = _presetItemsMap[categoryId];
     if (list == null) return;
 

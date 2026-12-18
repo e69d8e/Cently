@@ -52,7 +52,9 @@ class RecurringRulesScreen extends StatelessWidget {
     final today = RecurringRuleEngine.dateOnly(DateTime.now());
     final hintTextStyle = TextStyle(
       fontSize: 11,
-      color: isDark ? AppColors.textTertiaryDark : AppColors.textTertiary,
+      color: isDark
+          ? AppColors.textTertiaryDark
+          : AppColors.of(context).textTertiary,
     );
 
     return Scaffold(
@@ -84,7 +86,7 @@ class RecurringRulesScreen extends StatelessWidget {
                         size: 14,
                         color: isDark
                             ? AppColors.textTertiaryDark
-                            : AppColors.textTertiary,
+                            : AppColors.of(context).textTertiary,
                       ),
                       const SizedBox(width: 4),
                       Expanded(
@@ -122,7 +124,7 @@ class RecurringRulesScreen extends StatelessWidget {
                           : AppColors.surfaceMutedLight;
                       final secondaryText = isDark
                           ? AppColors.textSecondaryDark
-                          : AppColors.textSecondary;
+                          : AppColors.of(context).textSecondary;
 
                       return Opacity(
                         key: ValueKey(rule.id),
@@ -146,7 +148,12 @@ class RecurringRulesScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(16),
                               onTap: () => _openEditor(context, rule: rule),
                               child: Padding(
-                                padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  12,
+                                  8,
+                                  12,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -154,14 +161,19 @@ class RecurringRulesScreen extends StatelessWidget {
                                       children: [
                                         CategoryIconWidget(
                                           iconKey: cat?.iconKey ?? 'category',
-                                          color: cat?.color ??
+                                          color:
+                                              cat?.color ??
                                               (isExpense
                                                   ? (isDark
-                                                      ? AppColors.expenseTextDark
-                                                      : AppColors.expense)
+                                                        ? AppColors
+                                                              .expenseTextDark
+                                                        : AppColors.of(context)
+                                                              .expense)
                                                   : (isDark
-                                                      ? AppColors.incomeTextDark
-                                                      : AppColors.income)),
+                                                        ? AppColors
+                                                              .incomeTextDark
+                                                        : AppColors.of(context)
+                                                              .income)),
                                           size: 40,
                                           iconSize: 20,
                                         ),
@@ -202,26 +214,46 @@ class RecurringRulesScreen extends StatelessWidget {
                                             ],
                                             color: isExpense
                                                 ? (isDark
-                                                    ? AppColors.expenseTextDark
-                                                    : AppColors.expenseText)
+                                                      ? AppColors
+                                                            .expenseTextDark
+                                                      : AppColors.expenseText)
                                                 : (isDark
-                                                    ? AppColors.incomeTextDark
-                                                    : AppColors.incomeText),
+                                                      ? AppColors.incomeTextDark
+                                                      : AppColors.incomeText),
                                           ),
                                         ),
                                         const SizedBox(width: 4),
-                                        Switch(
-                                          key: ValueKey('recurring_switch_${rule.id}'),
-                                          value: rule.isEnabled,
-                                          onChanged: (val) async {
-                                            await recurringProvider.toggleRule(
-                                              rule.id,
-                                              val,
-                                            );
-                                            if (val && context.mounted) {
-                                              await _refreshTransactions(context);
-                                            }
-                                          },
+                                        Semantics(
+                                          label: '启用自动续费「${rule.name}」',
+                                          child: Switch(
+                                            key: ValueKey(
+                                              'recurring_switch_${rule.id}',
+                                            ),
+                                            value: rule.isEnabled,
+                                            onChanged: (val) async {
+                                              try {
+                                                await recurringProvider
+                                                    .toggleRule(rule.id, val);
+                                                if (val && context.mounted) {
+                                                  await _refreshTransactions(
+                                                    context,
+                                                  );
+                                                }
+                                              } catch (e) {
+                                                debugPrint('切换自动续费失败: $e');
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                        const SnackBar(
+                                                          content: Text(
+                                                            '更新自动续费状态失败，请重试',
+                                                          ),
+                                                        ),
+                                                      );
+                                                }
+                                              }
+                                            },
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -233,15 +265,20 @@ class RecurringRulesScreen extends StatelessWidget {
                                         _buildMetaBadge(
                                           label: cat?.name ?? '原分类已删除',
                                           bgColor: cat != null
-                                              ? cat.color.withValues(alpha: 0.12)
+                                              ? cat.color.withValues(
+                                                  alpha: 0.12,
+                                                )
                                               : (isDark
-                                                  ? AppColors.expenseBgDark
-                                                  : AppColors.expenseBg),
+                                                    ? AppColors.expenseBgDark
+                                                    : AppColors.expenseBg),
                                           textColor: cat != null
-                                              ? cat.color
+                                              ? AppColors.categoryInk(
+                                                  cat.color,
+                                                  isDark: isDark,
+                                                )
                                               : (isDark
-                                                  ? AppColors.expenseTextDark
-                                                  : AppColors.expenseText),
+                                                    ? AppColors.expenseTextDark
+                                                    : AppColors.expenseText),
                                         ),
                                         _buildMetaBadge(
                                           label: nextDate == null
@@ -250,13 +287,14 @@ class RecurringRulesScreen extends StatelessWidget {
                                           bgColor: nextDate == null
                                               ? mutedBg
                                               : (isDark
-                                                  ? AppColors.balanceBgDark
-                                                  : AppColors.balanceBg),
+                                                    ? AppColors.balanceBgDark
+                                                    : AppColors.balanceBg),
                                           textColor: nextDate == null
                                               ? secondaryText
                                               : (isDark
-                                                  ? AppColors.balanceTextDark
-                                                  : AppColors.balance),
+                                                    ? AppColors.balanceTextDark
+                                                    : AppColors.of(context)
+                                                          .balance),
                                         ),
                                         if (rule.remark != null &&
                                             rule.remark!.isNotEmpty)

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/category.dart';
@@ -38,7 +39,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen>
       builder: (ctx) => AlertDialog(
         title: const Text('恢复默认分类与预设？'),
         content: const Text(
-          '这将重置所有分类与预设名称为初始状态，您自己添加的自定义分类和名称会被重置。已有记账记录不受影响。',
+          '将删除全部分类与预设名称（包括您自己添加的），并恢复为内置默认内容。此操作不可撤销。已有记账记录不会被删除，但引用了自定义分类的记录将失去分类归属。',
         ),
         actions: [
           TextButton(
@@ -46,10 +47,23 @@ class _CategoryManageScreenState extends State<CategoryManageScreen>
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.of(ctx).expenseFill,
+              foregroundColor: AppColors.of(ctx).onExpenseFill,
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await provider.resetToDefault();
+              try {
+                await provider.resetToDefault();
+              } catch (e) {
+                debugPrint('恢复默认分类失败: $e');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('恢复默认失败，请重试')));
+                }
+                return;
+              }
               if (context.mounted) {
                 ScaffoldMessenger.of(context)
                     .showSnackBar(const SnackBar(content: Text('已恢复默认分类与预设')));
@@ -167,7 +181,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen>
                 size: 14,
                 color: isDark
                     ? AppColors.textTertiaryDark
-                    : AppColors.textTertiary,
+                    : AppColors.of(context).textTertiary,
               ),
               const SizedBox(width: 4),
               Text(
@@ -176,7 +190,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen>
                   fontSize: 11,
                   color: isDark
                       ? AppColors.textTertiaryDark
-                      : AppColors.textTertiary,
+                      : AppColors.of(context).textTertiary,
                 ),
               ),
             ],
@@ -189,6 +203,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen>
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             itemCount: categories.length,
             onReorderItem: (oldIndex, newIndex) {
+              HapticFeedback.selectionClick();
               provider.reorderCategories(type, oldIndex, newIndex);
             },
             itemBuilder: (context, index) {
@@ -258,7 +273,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen>
                                 ],
                                 color: isDark
                                     ? AppColors.textSecondaryDark
-                                    : AppColors.textSecondary,
+                                    : AppColors.of(context).textSecondary,
                               ),
                             ),
                           ),
@@ -273,7 +288,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen>
                           fontSize: 12,
                           color: isDark
                               ? AppColors.textSecondaryDark
-                              : AppColors.textSecondary,
+                              : AppColors.of(context).textSecondary,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -282,7 +297,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen>
                         Icons.chevron_right_rounded,
                         color: isDark
                             ? AppColors.textTertiaryDark
-                            : AppColors.textTertiary,
+                            : AppColors.of(context).textTertiary,
                       ),
                       onTap: () {
                         Navigator.push(

@@ -25,11 +25,10 @@ class EditCategoryDialog extends StatefulWidget {
     return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => EditCategoryDialog(
-        defaultType: defaultType,
-        category: category,
-      ),
+      builder: (context) =>
+          EditCategoryDialog(defaultType: defaultType, category: category),
     );
   }
 
@@ -43,6 +42,8 @@ class _EditCategoryDialogState extends State<EditCategoryDialog> {
   late String _selectedIconKey;
   late int _selectedColorValue;
   late CategoryType _type;
+  String? _nameError;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -71,41 +72,63 @@ class _EditCategoryDialogState extends State<EditCategoryDialog> {
   }
 
   void _save() async {
+    if (_isSaving) return;
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请输入分类名称')),
-      );
+      // 模态底部弹层会盖住页面的 SnackBar，错误必须显示在输入框上。
+      setState(() => _nameError = '请输入分类名称');
+      return;
+    }
+    if (name.length > 10) {
+      setState(() => _nameError = '名称最多 10 个字');
       return;
     }
 
     final catProvider = Provider.of<CategoryProvider>(context, listen: false);
+    final duplicated = catProvider.categories.any(
+      (c) => c.type == _type && c.name == name && c.id != widget.category?.id,
+    );
+    if (duplicated) {
+      setState(() => _nameError = '已有同名的${_type.displayName}分类');
+      return;
+    }
 
-    if (widget.category != null) {
-      final updated = widget.category!.copyWith(
-        name: name,
-        iconKey: _selectedIconKey,
-        colorValue: _selectedColorValue,
-        type: _type,
-      );
-      await catProvider.updateCategory(updated);
-    } else {
-      List<String>? initialPresets;
-      final presetsText = _presetsController.text.trim();
-      if (presetsText.isNotEmpty) {
-        initialPresets = presetsText
-            .split(RegExp(r'[,，\s]+'))
-            .where((s) => s.trim().isNotEmpty)
-            .toList();
+    setState(() => _isSaving = true);
+    try {
+      if (widget.category != null) {
+        final updated = widget.category!.copyWith(
+          name: name,
+          iconKey: _selectedIconKey,
+          colorValue: _selectedColorValue,
+          type: _type,
+        );
+        await catProvider.updateCategory(updated);
+      } else {
+        List<String>? initialPresets;
+        final presetsText = _presetsController.text.trim();
+        if (presetsText.isNotEmpty) {
+          initialPresets = presetsText
+              .split(RegExp(r'[,，\s]+'))
+              .where((s) => s.trim().isNotEmpty)
+              .toList();
+        }
+
+        await catProvider.addCategory(
+          name: name,
+          type: _type,
+          iconKey: _selectedIconKey,
+          colorValue: _selectedColorValue,
+          initialPresetNames: initialPresets,
+        );
       }
-
-      await catProvider.addCategory(
-        name: name,
-        type: _type,
-        iconKey: _selectedIconKey,
-        colorValue: _selectedColorValue,
-        initialPresetNames: initialPresets,
-      );
+    } catch (e) {
+      debugPrint('保存分类失败: $e');
+      if (mounted) {
+        setState(() => _nameError = '保存失败，请重试');
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
 
     if (mounted) {
@@ -155,8 +178,17 @@ class _EditCategoryDialogState extends State<EditCategoryDialog> {
                   style: theme.textTheme.titleLarge,
                 ),
                 TextButton(
-                  onPressed: _save,
-                  child: const Text('保存', style: TextStyle(fontWeight: FontWeight.w600)),
+                  onPressed: _isSaving ? null : _save,
+                  child: _isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(
+                          '保存',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
                 ),
               ],
             ),
@@ -166,11 +198,22 @@ class _EditCategoryDialogState extends State<EditCategoryDialog> {
             TextField(
               controller: _nameController,
               autofocus: !isEditing,
+              textInputAction: isEditing
+                  ? TextInputAction.done
+                  : TextInputAction.next,
+              onTapOutside: (_) => FocusScope.of(context).unfocus(),
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
               decoration: InputDecoration(
                 labelText: '分类名称',
+                errorText: _nameError,
+                errorMaxLines: 2,
                 hintText: '如：餐饮、交通、数码',
                 filled: true,
-                fillColor: isDark ? AppColors.surfaceMutedDark : AppColors.surfaceMutedLight,
+                fillColor: isDark
+                    ? AppColors.surfaceMutedDark
+                    : AppColors.surfaceMutedLight,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -182,11 +225,15 @@ class _EditCategoryDialogState extends State<EditCategoryDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _presetsController,
+                textInputAction: TextInputAction.done,
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
                 decoration: InputDecoration(
                   labelText: '初始预设名称 (选填，空格或逗号分隔)',
                   hintText: '如：早餐 午餐 晚餐 咖啡',
                   filled: true,
-                  fillColor: isDark ? AppColors.surfaceMutedDark : AppColors.surfaceMutedLight,
+                  fillColor: isDark
+                      ? AppColors.surfaceMutedDark
+                      : AppColors.surfaceMutedLight,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
@@ -198,7 +245,9 @@ class _EditCategoryDialogState extends State<EditCategoryDialog> {
             const SizedBox(height: 16),
             Text(
               '选择颜色',
-              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 10),
             ColorPickerWidget(
@@ -213,7 +262,9 @@ class _EditCategoryDialogState extends State<EditCategoryDialog> {
             const SizedBox(height: 16),
             Text(
               '选择图标',
-              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 10),
             IconPickerWidget(

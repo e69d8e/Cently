@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
@@ -85,18 +86,30 @@ class DatabaseHelper {
 
   Future<void> _onUpgradeDB(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
-      await db.execute('ALTER TABLE transactions ADD COLUMN deletedAt INTEGER;');
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_deletedAt ON transactions(deletedAt);');
+      await db.execute(
+        'ALTER TABLE transactions ADD COLUMN deletedAt INTEGER;',
+      );
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_deletedAt ON transactions(deletedAt);',
+      );
     }
     if (oldVersion < 3) {
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_deleted_timestamp ON transactions(deletedAt, timestamp);');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_deleted_timestamp ON transactions(deletedAt, timestamp);',
+      );
     }
     if (oldVersion < 4) {
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_cat_deleted ON transactions(categoryId, deletedAt);');
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_type_deleted ON transactions(type, deletedAt);');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_cat_deleted ON transactions(categoryId, deletedAt);',
+      );
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_type_deleted ON transactions(type, deletedAt);',
+      );
     }
     if (oldVersion < 5) {
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_active_order ON transactions(deletedAt, timestamp DESC, createdAt DESC);');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_active_order ON transactions(deletedAt, timestamp DESC, createdAt DESC);',
+      );
     }
     if (oldVersion < 6) {
       await db.execute('''
@@ -111,7 +124,9 @@ class DatabaseHelper {
       final cols = await db.rawQuery('PRAGMA table_info(transactions)');
       final hasExternalId = cols.any((c) => c['name'] == 'externalId');
       if (!hasExternalId) {
-        await db.execute('ALTER TABLE transactions ADD COLUMN externalId TEXT;');
+        await db.execute(
+          'ALTER TABLE transactions ADD COLUMN externalId TEXT;',
+        );
       }
       await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_transactions_externalId ON transactions(externalId);',
@@ -219,17 +234,39 @@ class DatabaseHelper {
     await _createRecurringRulesTable(db);
 
     // 7. Create indices for high-frequency queries
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_timestamp ON transactions(timestamp);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_categoryId ON transactions(categoryId);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_deletedAt ON transactions(deletedAt);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_deleted_timestamp ON transactions(deletedAt, timestamp);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_cat_deleted ON transactions(categoryId, deletedAt);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_type_deleted ON transactions(type, deletedAt);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_active_order ON transactions(deletedAt, timestamp DESC, createdAt DESC);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_externalId ON transactions(externalId);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_preset_items_categoryId ON preset_items(categoryId);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_category_rules_priority ON category_rules(type, isEnabled, priority ASC);');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_recurring_rules_enabled ON recurring_rules(isEnabled);');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_timestamp ON transactions(timestamp);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_categoryId ON transactions(categoryId);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_deletedAt ON transactions(deletedAt);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_deleted_timestamp ON transactions(deletedAt, timestamp);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_cat_deleted ON transactions(categoryId, deletedAt);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_type_deleted ON transactions(type, deletedAt);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_active_order ON transactions(deletedAt, timestamp DESC, createdAt DESC);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_externalId ON transactions(externalId);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_preset_items_categoryId ON preset_items(categoryId);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_category_rules_priority ON category_rules(type, isEnabled, priority ASC);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_recurring_rules_enabled ON recurring_rules(isEnabled);',
+    );
 
     // Seed default data
     await _seedDefaultData(db);
@@ -263,10 +300,18 @@ class DatabaseHelper {
   Future<void> _seedDefaultData(Database db) async {
     final batch = db.batch();
     for (final cat in DefaultData.getDefaultCategories()) {
-      batch.insert('categories', cat.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(
+        'categories',
+        cat.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
     }
     for (final item in DefaultData.getDefaultPresetItems()) {
-      batch.insert('preset_items', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(
+        'preset_items',
+        item.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
     }
     await batch.commit(noResult: true);
     await _seedDefaultCategoryRules(db);
@@ -319,8 +364,16 @@ class DatabaseHelper {
   Future<int> deleteCategory(String categoryId) async {
     final db = await database;
     // Delete associated presets
-    await db.delete('preset_items', where: 'categoryId = ?', whereArgs: [categoryId]);
-    return await db.delete('categories', where: 'id = ?', whereArgs: [categoryId]);
+    await db.delete(
+      'preset_items',
+      where: 'categoryId = ?',
+      whereArgs: [categoryId],
+    );
+    return await db.delete(
+      'categories',
+      where: 'id = ?',
+      whereArgs: [categoryId],
+    );
   }
 
   // =================== PRESET ITEMS ===================
@@ -416,10 +469,18 @@ class DatabaseHelper {
     await db.delete('categories');
     final batch = db.batch();
     for (final cat in DefaultData.getDefaultCategories()) {
-      batch.insert('categories', cat.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(
+        'categories',
+        cat.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
     }
     for (final item in DefaultData.getDefaultPresetItems()) {
-      batch.insert('preset_items', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(
+        'preset_items',
+        item.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
     }
     await batch.commit(noResult: true);
   }
@@ -520,8 +581,11 @@ class DatabaseHelper {
     return db.update(
       'recurring_rules',
       {
-        'lastChargedAt': DateTime(date.year, date.month, date.day)
-            .millisecondsSinceEpoch,
+        'lastChargedAt': DateTime(
+          date.year,
+          date.month,
+          date.day,
+        ).millisecondsSinceEpoch,
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -641,11 +705,9 @@ class DatabaseHelper {
   /// Restores all deleted transactions from recycle bin
   Future<int> restoreAllTransactions() async {
     final db = await database;
-    return await db.update(
-      'transactions',
-      {'deletedAt': null},
-      where: 'deletedAt IS NOT NULL',
-    );
+    return await db.update('transactions', {
+      'deletedAt': null,
+    }, where: 'deletedAt IS NOT NULL');
   }
 
   /// Permanently deletes a transaction from SQLite
@@ -661,9 +723,13 @@ class DatabaseHelper {
   }
 
   /// Automatically cleans up transactions deleted more than [retentionDays] (default: 30) days ago
-  Future<int> cleanupExpiredDeletedTransactions({int retentionDays = 30}) async {
+  Future<int> cleanupExpiredDeletedTransactions({
+    int retentionDays = 30,
+  }) async {
     final db = await database;
-    final threshold = DateTime.now().subtract(Duration(days: retentionDays)).millisecondsSinceEpoch;
+    final threshold = DateTime.now()
+        .subtract(Duration(days: retentionDays))
+        .millisecondsSinceEpoch;
     return await db.delete(
       'transactions',
       where: 'deletedAt IS NOT NULL AND deletedAt < ?',
@@ -769,6 +835,13 @@ class DatabaseHelper {
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
+  /// 导入备份。
+  ///
+  /// - `overwrite = true`（完全覆盖）：清空本机数据后用备份内容替换；若指定了 [targetMonth]，
+  ///   只清空并覆盖该月的账单，其他月份、分类、预设与规则保持本机现状，
+  ///   仅补齐备份里本机缺失的分类/预设（保证账单的归属分类存在）。
+  /// - `overwrite = false`（合并追加）：所有表都只追加本机没有的行，同 ID 的现有数据
+  ///   （包括回收站里的记录、备份之后改过的分类）保持不变。
   Future<ImportSummary> importBackupData(
     Map<String, dynamic> data, {
     bool overwrite = false,
@@ -776,21 +849,91 @@ class DatabaseHelper {
   }) async {
     final db = await database;
     try {
+      final isMonthlyOverwrite = overwrite && targetMonth != null;
+      // 这些表在同 ID 时保留本机数据，只追加新行。
+      final keepExisting = !overwrite || isMonthlyOverwrite;
+      final existingIds = await _existingRowIds(db);
+      // 备份后，同 ID 的本机流水可能已被移到其他月份。单月覆盖只允许
+      // 替换目标月内的现有行，绝不能把这些月外记录按备份日期写回旧月份。
+      final existingOutsideMonthIds = <String>{};
+      final existingInsideMonthRows = <String, Map<String, Object?>>{};
+      final backupOutsideMonthIds = <String>{};
+      if (isMonthlyOverwrite) {
+        final startOfMonth = DateTime(targetMonth.year, targetMonth.month, 1);
+        final startOfNextMonth = DateTime(
+          targetMonth.year,
+          targetMonth.month + 1,
+          1,
+        );
+        final rows = await db.query(
+          'transactions',
+          columns: ['id'],
+          where: 'timestamp < ? OR timestamp >= ?',
+          whereArgs: [
+            startOfMonth.millisecondsSinceEpoch,
+            startOfNextMonth.millisecondsSinceEpoch,
+          ],
+        );
+        existingOutsideMonthIds.addAll(rows.map((row) => row['id'] as String));
+        final targetMonthRows = await db.query(
+          'transactions',
+          where: 'timestamp >= ? AND timestamp < ?',
+          whereArgs: [
+            startOfMonth.millisecondsSinceEpoch,
+            startOfNextMonth.millisecondsSinceEpoch,
+          ],
+        );
+        for (final row in targetMonthRows) {
+          existingInsideMonthRows[row['id'] as String] = row;
+        }
+        final backupTransactions = data['transactions'];
+        if (backupTransactions is List) {
+          for (final item in backupTransactions) {
+            if (item is! Map) continue;
+            final tx = TransactionRecord.fromMap(
+              Map<String, dynamic>.from(item),
+            );
+            final timestamp = tx.dateTime.millisecondsSinceEpoch;
+            if (timestamp < startOfMonth.millisecondsSinceEpoch ||
+                timestamp >= startOfNextMonth.millisecondsSinceEpoch) {
+              backupOutsideMonthIds.add(tx.id);
+            }
+          }
+        }
+      }
+
       final batch = db.batch();
 
       if (overwrite) {
         if (targetMonth != null) {
-          // If targetMonth is provided (single-month overwrite), only delete transactions in that month
+          // 单月覆盖：只清掉该月账单，其余数据不动。
           final startOfMonth = DateTime(targetMonth.year, targetMonth.month, 1);
-          final startOfNextMonth = DateTime(targetMonth.year, targetMonth.month + 1, 1);
-          batch.delete(
-            'transactions',
-            where: 'timestamp >= ? AND timestamp < ?',
-            whereArgs: [
-              startOfMonth.millisecondsSinceEpoch,
-              startOfNextMonth.millisecondsSinceEpoch,
-            ],
+          final startOfNextMonth = DateTime(
+            targetMonth.year,
+            targetMonth.month + 1,
+            1,
           );
+          // 若本机目标月记录在备份里已移到月外，该 ID 必须从 DELETE
+          // 中排除；否则后面的冲突跳过会把本机修改版一并删掉。
+          final protectedTargetMonthIds = existingInsideMonthRows.keys
+              .where(backupOutsideMonthIds.contains)
+              .toSet();
+          if (protectedTargetMonthIds.isEmpty) {
+            batch.delete(
+              'transactions',
+              where: 'timestamp >= ? AND timestamp < ?',
+              whereArgs: [
+                startOfMonth.millisecondsSinceEpoch,
+                startOfNextMonth.millisecondsSinceEpoch,
+              ],
+            );
+          } else {
+            for (final id in existingInsideMonthRows.keys) {
+              if (!protectedTargetMonthIds.contains(id)) {
+                batch.delete('transactions', where: 'id = ?', whereArgs: [id]);
+              }
+            }
+          }
         } else {
           batch.delete('transactions');
           batch.delete('preset_items');
@@ -806,6 +949,10 @@ class DatabaseHelper {
         }
       }
 
+      final keepAlgorithm = keepExisting
+          ? ConflictAlgorithm.ignore
+          : ConflictAlgorithm.replace;
+
       int catCount = 0;
       if (data.containsKey('categories') && data['categories'] is List) {
         final catList = data['categories'] as List;
@@ -815,9 +962,11 @@ class DatabaseHelper {
             batch.insert(
               'categories',
               cat.toMap(),
-              conflictAlgorithm: ConflictAlgorithm.replace,
+              conflictAlgorithm: keepAlgorithm,
             );
-            catCount++;
+            if (!keepExisting || !existingIds['categories']!.contains(cat.id)) {
+              catCount++;
+            }
           }
         }
       }
@@ -831,25 +980,68 @@ class DatabaseHelper {
             batch.insert(
               'preset_items',
               preset.toMap(),
-              conflictAlgorithm: ConflictAlgorithm.replace,
+              conflictAlgorithm: keepAlgorithm,
             );
-            presetCount++;
+            if (!keepExisting ||
+                !existingIds['preset_items']!.contains(preset.id)) {
+              presetCount++;
+            }
           }
         }
       }
 
       int txCount = 0;
+      int txSkipped = 0;
       if (data.containsKey('transactions') && data['transactions'] is List) {
         final txList = data['transactions'] as List;
+        final startOfMonth = targetMonth == null
+            ? null
+            : DateTime(
+                targetMonth.year,
+                targetMonth.month,
+                1,
+              ).millisecondsSinceEpoch;
+        final startOfNextMonth = targetMonth == null
+            ? null
+            : DateTime(
+                targetMonth.year,
+                targetMonth.month + 1,
+                1,
+              ).millisecondsSinceEpoch;
         for (final item in txList) {
           if (item is Map) {
-            final tx = TransactionRecord.fromMap(Map<String, dynamic>.from(item));
+            final tx = TransactionRecord.fromMap(
+              Map<String, dynamic>.from(item),
+            );
+            final inTargetMonth =
+                startOfMonth != null &&
+                tx.dateTime.millisecondsSinceEpoch >= startOfMonth &&
+                tx.dateTime.millisecondsSinceEpoch < startOfNextMonth!;
+            // 单月覆盖只替换目标月份的账单，备份里其他月份的账单同样只追加、不覆盖。
+            final replaceThis =
+                overwrite && (!isMonthlyOverwrite || inTargetMonth);
+            final alreadyExists = existingIds['transactions']!.contains(tx.id);
+            if (isMonthlyOverwrite &&
+                alreadyExists &&
+                (!inTargetMonth || existingOutsideMonthIds.contains(tx.id))) {
+              // 只有“本机与备份都在目标月”的同 ID 记录才允许替换。
+              // 其余冲突都不能依赖 DELETE 后的 INSERT OR IGNORE：
+              // 本机目标月行可能已被删，IGNORE 会错误插回备份里的月外旧行。
+              txSkipped++;
+              continue;
+            }
             batch.insert(
               'transactions',
               tx.toMap(),
-              conflictAlgorithm: ConflictAlgorithm.replace,
+              conflictAlgorithm: replaceThis
+                  ? ConflictAlgorithm.replace
+                  : ConflictAlgorithm.ignore,
             );
-            txCount++;
+            if (replaceThis || !alreadyExists) {
+              txCount++;
+            } else {
+              txSkipped++;
+            }
           }
         }
       }
@@ -862,14 +1054,15 @@ class DatabaseHelper {
             batch.insert(
               'category_rules',
               rule.toMap(),
-              conflictAlgorithm: ConflictAlgorithm.replace,
+              conflictAlgorithm: keepAlgorithm,
             );
           }
         }
       }
 
       int recurringCount = 0;
-      if (data.containsKey('recurringRules') && data['recurringRules'] is List) {
+      if (data.containsKey('recurringRules') &&
+          data['recurringRules'] is List) {
         final recurringList = data['recurringRules'] as List;
         for (final item in recurringList) {
           if (item is Map) {
@@ -877,9 +1070,12 @@ class DatabaseHelper {
             batch.insert(
               'recurring_rules',
               rule.toMap(),
-              conflictAlgorithm: ConflictAlgorithm.replace,
+              conflictAlgorithm: keepAlgorithm,
             );
-            recurringCount++;
+            if (!keepExisting ||
+                !existingIds['recurring_rules']!.contains(rule.id)) {
+              recurringCount++;
+            }
           }
         }
       }
@@ -890,6 +1086,7 @@ class DatabaseHelper {
         categoriesCount: catCount,
         presetsCount: presetCount,
         transactionsCount: txCount,
+        skippedTransactionsCount: txSkipped,
         recurringRulesCount: recurringCount,
         isSuccess: true,
       );
@@ -902,6 +1099,22 @@ class DatabaseHelper {
         message: e.toString(),
       );
     }
+  }
+
+  /// 读取各业务表现有的主键，导入时用来判断备份里的行是“新增”还是“已存在”。
+  Future<Map<String, Set<String>>> _existingRowIds(Database db) async {
+    final result = <String, Set<String>>{};
+    for (final table in const [
+      'categories',
+      'preset_items',
+      'transactions',
+      'category_rules',
+      'recurring_rules',
+    ]) {
+      final rows = await db.query(table, columns: ['id']);
+      result[table] = rows.map((row) => row['id'] as String).toSet();
+    }
+    return result;
   }
 
   Future<void> clearAllTransactions() async {
@@ -932,11 +1145,10 @@ class DatabaseHelper {
   /// 写入轻量应用偏好设置（同 key 覆盖）
   Future<void> setSetting(String key, String value) async {
     final db = await database;
-    await db.insert(
-      'app_settings',
-      {'key': key, 'value': value},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('app_settings', {
+      'key': key,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 }
 
@@ -944,6 +1156,9 @@ class ImportSummary {
   final int categoriesCount;
   final int presetsCount;
   final int transactionsCount;
+
+  /// 合并导入时因本机已存在同 ID 记录而保留现状、未写入的账单数量。
+  final int skippedTransactionsCount;
   final int recurringRulesCount;
   final bool isSuccess;
   final String? message;
@@ -952,6 +1167,7 @@ class ImportSummary {
     required this.categoriesCount,
     required this.presetsCount,
     required this.transactionsCount,
+    this.skippedTransactionsCount = 0,
     this.recurringRulesCount = 0,
     required this.isSuccess,
     this.message,

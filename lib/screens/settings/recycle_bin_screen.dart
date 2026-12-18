@@ -41,9 +41,12 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.restore_from_trash_rounded, color: AppColors.income),
+            Icon(
+              Icons.restore_from_trash_rounded,
+              color: AppColors.of(context).income,
+            ),
             SizedBox(width: 8),
             Text('找回所有账单？'),
           ],
@@ -57,10 +60,22 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.income),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.of(ctx).incomeFill,
+              foregroundColor: AppColors.of(ctx).onIncomeFill,
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await txProvider.restoreAll();
+              try {
+                await txProvider.restoreAll();
+              } catch (e) {
+                debugPrint('回收站操作失败: $e');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('操作失败，请重试')));
+                }
+                return;
+              }
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -81,9 +96,12 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.delete_forever_rounded, color: AppColors.expense),
+            Icon(
+              Icons.delete_forever_rounded,
+              color: AppColors.of(context).expense,
+            ),
             SizedBox(width: 8),
             Text('清空回收站？'),
           ],
@@ -97,10 +115,22 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.of(ctx).expenseFill,
+              foregroundColor: AppColors.of(ctx).onExpenseFill,
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await txProvider.emptyRecycleBin();
+              try {
+                await txProvider.emptyRecycleBin();
+              } catch (e) {
+                debugPrint('回收站操作失败: $e');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('操作失败，请重试')));
+                }
+                return;
+              }
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -127,18 +157,31 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('彻底删除此笔记录？'),
         content: Text(
-          '确认永久删除「${record.name}」¥${CurrencyFormat.format(record.amount, showSymbol: false)} 的账单？永久删除后将无法找回。',
+          '确认永久删除「${record.name}」${CurrencyFormat.format(record.amount)} 的账单？永久删除后将无法找回。',
         ),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.pop(ctx),
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.of(ctx).expenseFill,
+              foregroundColor: AppColors.of(ctx).onExpenseFill,
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await txProvider.permanentlyDeleteTransaction(record.id);
+              try {
+                await txProvider.permanentlyDeleteTransaction(record.id);
+              } catch (e) {
+                debugPrint('回收站操作失败: $e');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('操作失败，请重试')));
+                }
+                return;
+              }
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -202,7 +245,9 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                     iconKey: cat?.iconKey ?? 'category',
                     color:
                         cat?.color ??
-                        (isExpense ? AppColors.expense : AppColors.income),
+                        (isExpense
+                            ? AppColors.of(context).expense
+                            : AppColors.of(context).income),
                     size: 48,
                     iconSize: 26,
                   ),
@@ -225,7 +270,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                             fontSize: 13,
                             color: isDark
                                 ? AppColors.textSecondaryDark
-                                : AppColors.textSecondary,
+                                : AppColors.of(context).textSecondary,
                           ),
                         ),
                       ],
@@ -238,7 +283,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                       fontWeight: FontWeight.w700,
                       fontFeatures: const [FontFeature.tabularFigures()],
                       color: isExpense
-                          ? AppColors.expense
+                          ? AppColors.of(context).expense
                           : (isDark
                                 ? AppColors.incomeTextDark
                                 : AppColors.incomeText),
@@ -270,8 +315,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                           : Icons.auto_delete_outlined,
                       size: 18,
                       color: remaining <= 3
-                          ? AppColors.expense
-                          : AppColors.income,
+                          ? AppColors.of(context).expense
+                          : AppColors.of(context).income,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -283,7 +328,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: remaining <= 3
-                              ? AppColors.expense
+                              ? AppColors.of(context).expense
                               : (isDark
                                     ? AppColors.incomeTextDark
                                     : AppColors.incomeText),
@@ -352,7 +397,17 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                       label: const Text('找回账单'),
                       onPressed: () async {
                         Navigator.pop(ctx);
-                        await txProvider.restoreTransaction(record.id);
+                        try {
+                          await txProvider.restoreTransaction(record.id);
+                        } catch (e) {
+                          debugPrint('回收站操作失败: $e');
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('操作失败，请重试')),
+                            );
+                          }
+                          return;
+                        }
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -383,7 +438,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             fontSize: 13,
             color: isDark
                 ? AppColors.textSecondaryDark
-                : AppColors.textSecondary,
+                : AppColors.of(context).textSecondary,
           ),
         ),
         Flexible(
@@ -420,9 +475,9 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             ),
             IconButton(
               tooltip: '清空回收站',
-              icon: const Icon(
+              icon: Icon(
                 Icons.delete_sweep_outlined,
-                color: AppColors.expense,
+                color: AppColors.of(context).expense,
               ),
               onPressed: () => _confirmEmptyBin(context, txProvider),
             ),
@@ -481,7 +536,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                           Icons.info_outline_rounded,
                           color: isDark
                               ? AppColors.textSecondaryDark
-                              : AppColors.textSecondary,
+                              : AppColors.of(context).textSecondary,
                           size: 20,
                         ),
                         const SizedBox(width: 10),
@@ -492,7 +547,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                               fontSize: 12,
                               color: isDark
                                   ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondary,
+                                  : AppColors.of(context).textSecondary,
                               height: 1.4,
                             ),
                           ),
@@ -536,8 +591,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                 color:
                                     cat?.color ??
                                     (isExpense
-                                        ? AppColors.expense
-                                        : AppColors.income),
+                                        ? AppColors.of(context).expense
+                                        : AppColors.of(context).income),
                                 size: 40,
                                 iconSize: 22,
                               ),
@@ -587,7 +642,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                                 FontFeature.tabularFigures(),
                                               ],
                                               color: remaining <= 3
-                                                  ? AppColors.expense
+                                                  ? AppColors.of(context)
+                                                        .expense
                                                   : (isDark
                                                         ? AppColors
                                                               .textSecondaryDark
@@ -605,7 +661,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                         fontSize: 12,
                                         color: isDark
                                             ? AppColors.textTertiaryDark
-                                            : AppColors.textTertiary,
+                                            : AppColors.of(context)
+                                                  .textTertiary,
                                       ),
                                     ),
                                     if (record.remark != null &&
@@ -617,7 +674,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                           fontSize: 11,
                                           color: isDark
                                               ? AppColors.textSecondaryDark
-                                              : AppColors.textSecondary,
+                                              : AppColors.of(context)
+                                                    .textSecondary,
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -639,8 +697,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                         FontFeature.tabularFigures(),
                                       ],
                                       color: isExpense
-                                          ? AppColors.expense
-                                          : AppColors.income,
+                                          ? AppColors.of(context).expense
+                                          : AppColors.of(context).income,
                                     ),
                                   ),
                                   const SizedBox(height: 4),
@@ -650,10 +708,10 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                       // Restore button
                                       IconButton(
                                         tooltip: '找回账单',
-                                        icon: const Icon(
+                                        icon: Icon(
                                           Icons.restore_from_trash_rounded,
                                           size: 18,
-                                          color: AppColors.income,
+                                          color: AppColors.of(context).income,
                                         ),
                                         padding: EdgeInsets.zero,
                                         constraints: const BoxConstraints(
@@ -661,9 +719,22 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                           minHeight: 44,
                                         ),
                                         onPressed: () async {
-                                          await txProvider.restoreTransaction(
-                                            record.id,
-                                          );
+                                          try {
+                                            await txProvider.restoreTransaction(
+                                              record.id,
+                                            );
+                                          } catch (e) {
+                                            debugPrint('回收站操作失败: $e');
+                                            if (context.mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text('操作失败，请重试'),
+                                                    ),
+                                                  );
+                                            }
+                                            return;
+                                          }
                                           if (context.mounted) {
                                             ScaffoldMessenger.of(context)
                                                 .showSnackBar(
@@ -683,10 +754,10 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                       // Permanent delete button
                                       IconButton(
                                         tooltip: '彻底删除',
-                                        icon: const Icon(
+                                        icon: Icon(
                                           Icons.delete_forever_rounded,
                                           size: 18,
-                                          color: AppColors.expense,
+                                          color: AppColors.of(context).expense,
                                         ),
                                         padding: EdgeInsets.zero,
                                         constraints: const BoxConstraints(

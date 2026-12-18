@@ -24,20 +24,33 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('清空所有记账记录？'),
-        content: const Text('此操作将永久清空本地所有已记录的账单流水。分类和预设名称不会被删除。此操作不可恢复！'),
+        content: const Text(
+          '此操作将永久清空本地全部账单流水，包括回收站中尚未恢复的记录（回收站会一并清空），清空后无法找回。分类、预设名称与规则不会被删除。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.expense),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.of(ctx).expenseFill,
+              foregroundColor: AppColors.of(ctx).onExpenseFill,
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await txProvider.clearAll();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('已清空所有记账记录')));
+              try {
+                await txProvider.clearAll();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('已清空所有记账记录')));
+                }
+              } catch (e) {
+                debugPrint('清空记账记录失败: $e');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('清空失败，请重试')));
+                }
               }
             },
             child: const Text('确认清空'),
@@ -112,7 +125,7 @@ class SettingsScreen extends StatelessWidget {
                           fontSize: 12,
                           color: isDark
                               ? AppColors.textSecondaryDark
-                              : AppColors.textSecondary,
+                              : AppColors.of(context).textSecondary,
                         ),
                       ),
                     ],
@@ -183,7 +196,7 @@ class SettingsScreen extends StatelessWidget {
                   recurringProvider.rules.isEmpty
                       ? '设置每月或每年固定日期自动记账的续费'
                       : '共 ${recurringProvider.rules.length} 个自动续费，'
-                          '${recurringProvider.enabledRulesCount} 个启用，到期自动记账',
+                            '${recurringProvider.enabledRulesCount} 个启用，到期自动记账',
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => RecurringRulesScreen.show(context),
@@ -261,10 +274,10 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         child: Text(
                           '${txProvider.deletedCount}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.income,
+                            color: AppColors.of(context).income,
                           ),
                         ),
                       ),
@@ -299,13 +312,13 @@ class SettingsScreen extends StatelessWidget {
               ),
               const Divider(),
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.delete_outline_rounded,
-                  color: AppColors.expense,
+                  color: AppColors.of(context).expense,
                 ),
-                title: const Text(
+                title: Text(
                   '清空所有记账记录',
-                  style: TextStyle(color: AppColors.expense),
+                  style: TextStyle(color: AppColors.of(context).expense),
                 ),
                 subtitle: const Text('重置账单流水，保留分类与预设配置'),
                 onTap: () => _confirmClearData(context, txProvider),
@@ -335,23 +348,27 @@ class SettingsScreen extends StatelessWidget {
     required bool isDark,
   }) {
     final isSelected = current == mode;
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: isSelected
-          ? Icon(
-              Icons.check_circle_rounded,
-              size: 20,
-              color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
-            )
-          : null,
-      onTap: () {
-        Provider.of<SettingsProvider>(
-          context,
-          listen: false,
-        ).setThemeMode(mode);
-      },
+    return Semantics(
+      container: true,
+      selected: isSelected,
+      child: ListTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: isSelected
+            ? Icon(
+                Icons.check_circle_rounded,
+                size: 20,
+                color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+              )
+            : null,
+        onTap: () {
+          Provider.of<SettingsProvider>(
+            context,
+            listen: false,
+          ).setThemeMode(mode);
+        },
+      ),
     );
   }
 

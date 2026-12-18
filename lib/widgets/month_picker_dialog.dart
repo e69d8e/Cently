@@ -67,6 +67,7 @@ class _MonthPickerDialogState extends State<MonthPickerDialog> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconButton(
+                tooltip: '上一年',
                 onPressed: () {
                   setState(() {
                     _selectedYear -= 1;
@@ -74,13 +75,19 @@ class _MonthPickerDialogState extends State<MonthPickerDialog> {
                 },
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
-              Text(
-                '$_selectedYear 年',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
+              Semantics(
+                header: true,
+                label: '选择月份，当前$_selectedYear年',
+                excludeSemantics: true,
+                child: Text(
+                  '$_selectedYear 年',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               IconButton(
+                tooltip: '下一年',
                 onPressed: () {
                   setState(() {
                     _selectedYear += 1;
@@ -99,7 +106,7 @@ class _MonthPickerDialogState extends State<MonthPickerDialog> {
               crossAxisCount: 4,
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
-              childAspectRatio: 1.5,
+              childAspectRatio: 1.35,
             ),
             itemCount: 12,
             itemBuilder: (context, index) {
@@ -111,39 +118,46 @@ class _MonthPickerDialogState extends State<MonthPickerDialog> {
                   DateTime.now().year == _selectedYear &&
                   DateTime.now().month == month;
 
-              return InkWell(
-                onTap: () {
-                  widget.onSelected(DateTime(_selectedYear, month));
-                },
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? Theme.of(context).colorScheme.primary
-                        : (isDark
-                              ? AppColors.surfaceMutedDark
-                              : AppColors.surfaceMutedLight),
-                    borderRadius: BorderRadius.circular(12),
-                    border: isCurrentMonth && !isSelected
-                        ? Border.all(
-                            color: Theme.of(context).colorScheme.primary,
-                            width: 1.5,
-                          )
-                        : null,
-                  ),
-                  child: Center(
-                    child: Text(
-                      '$month 月',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: isSelected
-                            ? Theme.of(context).colorScheme.onPrimary
-                            : (isDark
-                                  ? AppColors.textPrimaryDark
-                                  : AppColors.textPrimary),
+              return Semantics(
+                button: true,
+                selected: isSelected,
+                label: '$_selectedYear年$month月${isCurrentMonth ? "，本月" : ""}',
+                excludeSemantics: true,
+                onTap: () => widget.onSelected(DateTime(_selectedYear, month)),
+                child: InkWell(
+                  onTap: () {
+                    widget.onSelected(DateTime(_selectedYear, month));
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? Theme.of(context).colorScheme.primary
+                          : (isDark
+                                ? AppColors.surfaceMutedDark
+                                : AppColors.surfaceMutedLight),
+                      borderRadius: BorderRadius.circular(12),
+                      border: isCurrentMonth && !isSelected
+                          ? Border.all(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 1.5,
+                            )
+                          : null,
+                    ),
+                    child: Center(
+                      child: Text(
+                        '$month 月',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: isSelected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: isSelected
+                              ? Theme.of(context).colorScheme.onPrimary
+                              : (isDark
+                                    ? AppColors.textPrimaryDark
+                                    : AppColors.textPrimary),
+                        ),
                       ),
                     ),
                   ),

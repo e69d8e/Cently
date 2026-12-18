@@ -286,6 +286,7 @@ class _RecordDateTimePickerSheetState extends State<RecordDateTimePickerSheet> {
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       onPressed: _previousMonth,
+                      tooltip: '上个月',
                       icon: const Icon(Icons.chevron_left_rounded, size: 20),
                     ),
                     Text(
@@ -298,6 +299,7 @@ class _RecordDateTimePickerSheetState extends State<RecordDateTimePickerSheet> {
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       onPressed: _nextMonth,
+                      tooltip: '下个月',
                       icon: const Icon(Icons.chevron_right_rounded, size: 20),
                     ),
                   ],
@@ -311,13 +313,17 @@ class _RecordDateTimePickerSheetState extends State<RecordDateTimePickerSheet> {
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: const ['一', '二', '三', '四', '五', '六', '日'].map((w) {
                   return Expanded(
-                    child: Center(
-                      child: Text(
-                        w,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textTertiary,
+                    child: Semantics(
+                      label: '星期$w',
+                      excludeSemantics: true,
+                      child: Center(
+                        child: Text(
+                          w,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.of(context).textTertiary,
+                          ),
                         ),
                       ),
                     ),
@@ -335,7 +341,7 @@ class _RecordDateTimePickerSheetState extends State<RecordDateTimePickerSheet> {
                   crossAxisCount: 7,
                   mainAxisSpacing: 4,
                   crossAxisSpacing: 4,
-                  childAspectRatio: 1.25,
+                  childAspectRatio: 1.0,
                 ),
                 itemCount: leadingEmptyCount + daysInMonth,
                 itemBuilder: (context, index) {
@@ -354,7 +360,11 @@ class _RecordDateTimePickerSheetState extends State<RecordDateTimePickerSheet> {
                       today.month == _calendarMonth &&
                       today.day == day;
 
-                  return InkWell(
+                  return Semantics(
+                    button: true,
+                    selected: isSelected,
+                    label: '$_calendarMonth月$day日${isToday ? "，今天" : ""}',
+                    excludeSemantics: true,
                     onTap: () {
                       setState(() {
                         _selectedDate = DateTime(
@@ -364,35 +374,46 @@ class _RecordDateTimePickerSheetState extends State<RecordDateTimePickerSheet> {
                         );
                       });
                     },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? Theme.of(context).colorScheme.primary
-                            : (isToday
-                                  ? (isDark ? Colors.white10 : Colors.black12)
-                                  : Colors.transparent),
-                        borderRadius: BorderRadius.circular(8),
-                        border: isToday && !isSelected
-                            ? Border.all(
-                                color: Theme.of(context).colorScheme.primary,
-                                width: 1,
-                              )
-                            : null,
-                      ),
-                      child: Center(
-                        child: Text(
-                          '$day',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: isSelected || isToday
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: isSelected
-                                ? Colors.white
-                                : (isDark
-                                      ? AppColors.textPrimaryDark
-                                      : AppColors.textPrimary),
+                    child: InkWell(
+                      onTap: () {
+                        setState(() {
+                          _selectedDate = DateTime(
+                            _calendarYear,
+                            _calendarMonth,
+                            day,
+                          );
+                        });
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? Theme.of(context).colorScheme.primary
+                              : (isToday
+                                    ? (isDark ? Colors.white10 : Colors.black12)
+                                    : Colors.transparent),
+                          borderRadius: BorderRadius.circular(8),
+                          border: isToday && !isSelected
+                              ? Border.all(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  width: 1,
+                                )
+                              : null,
+                        ),
+                        child: Center(
+                          child: Text(
+                            '$day',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: isSelected || isToday
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: isSelected
+                                  ? AppColors.of(context).onPrimary
+                                  : (isDark
+                                        ? AppColors.textPrimaryDark
+                                        : AppColors.textPrimary),
+                            ),
                           ),
                         ),
                       ),
@@ -437,44 +458,58 @@ class _RecordDateTimePickerSheetState extends State<RecordDateTimePickerSheet> {
                         ),
                       ],
                     ),
-                    InkWell(
+                    Semantics(
+                      button: true,
+                      label: '选择具体时间，当前 $timeStr',
+                      excludeSemantics: true,
                       onTap: _pickExactTime,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppColors.surfaceDark
-                              : AppColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isDark
-                                ? AppColors.borderDark
-                                : AppColors.borderLight,
+                      child: InkWell(
+                        onTap: _pickExactTime,
+                        borderRadius: BorderRadius.circular(8),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: 44,
+                            minWidth: 72,
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              timeStr,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                fontFamily: 'monospace',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.surfaceDark
+                                  : AppColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppColors.borderDark
+                                    : AppColors.borderLight,
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.edit_rounded,
-                              size: 13,
-                              color: isDark
-                                  ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondary,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  timeStr,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    fontFamily: 'monospace',
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.edit_rounded,
+                                  size: 13,
+                                  color: isDark
+                                      ? AppColors.textSecondaryDark
+                                      : AppColors.textSecondary,
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),

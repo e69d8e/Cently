@@ -114,6 +114,9 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   bool _isCustomNameActive = false;
   bool _isInitialAmountState = false;
   final FocusNode _keyboardFocusNode = FocusNode();
+
+  /// 「设为自动续费」整块区域，开启后用它把下方的周期选择滚入可视区。
+  final GlobalKey _recurringSectionKey = GlobalKey();
   String? _cachedPresetCategoryId;
   List<PresetItem> _cachedPresetSource = const [];
   List<PresetItem> _cachedSortedPresets = const [];
@@ -123,6 +126,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   Timer? _noticeTimer;
   bool _enableRecurring = false;
   RecurringFrequency _recurringFrequency = RecurringFrequency.monthly;
+  late final CategoryType _initialType;
+  String? _initialCategoryId;
 
   @override
   void initState() {
@@ -149,6 +154,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       _isCustomNameActive =
           (widget.initialName != null && widget.initialName!.isNotEmpty);
     }
+    _initialType = _type;
+    _initialCategoryId = _selectedCategory?.id;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final catProvider = Provider.of<CategoryProvider>(context, listen: false);
@@ -172,6 +179,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
             ? catProvider.expenseCategories
             : catProvider.incomeCategories;
         if (defaultList.isNotEmpty) {
+          _initialCategoryId ??= defaultList.first.id;
           _onCategorySelected(defaultList.first);
         }
       }
@@ -254,6 +262,10 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   bool _isShowingExitDialog = false;
   bool _isForceClosing = false;
 
+  /// 正在写库。保存期间再次触发保存（连点「完成」、键盘回车 + 点击）会被忽略，
+  /// 避免同一条记录落库两次，或在页面退出动画期间二次 pop 把首页也弹掉。
+  bool _isSaving = false;
+
   bool _hasUnsavedChanges() {
     if (_isForceClosing) return false;
 
@@ -285,7 +297,16 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       if (_remarkController.text.trim().isNotEmpty) {
         return true;
       }
+      // 手动改过日期时间，或输入过自定义名称，同样算作未保存的内容。
+      if (_isCustomDateTime) return true;
+      if (_nameController.text.trim().isNotEmpty) return true;
       if (_enableRecurring) return true;
+      if (_type != _initialType) return true;
+      if (_initialCategoryId != null &&
+          _selectedCategory != null &&
+          _selectedCategory!.id != _initialCategoryId) {
+        return true;
+      }
       return false;
     }
   }
@@ -297,6 +318,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     try {
       final amount = _parseAmount();
       final isEditing = widget.initialRecord != null;
+      // 金额为空时（只填了备注或开了自动续费）不要报“¥0”。
+      final hasAmount = amount > 0;
 
       final action = await showDialog<String>(
         context: context,
@@ -305,7 +328,10 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
           content: Text(
             isEditing
                 ? '当前修改尚未保存，是否保存后再退出？'
-                : '您已输入金额 ¥${CurrencyFormat.formatRaw(amount)}，是否需要保存？',
+                : hasAmount
+                ? '您已输入金额 ${CurrencyFormat.format(amount)}，是否需要保存？'
+                // 金额为空时（只填了备注或开了自动续费）不要报“¥0”。
+                : '已填写的内容尚未保存，是否保存后再退出？',
           ),
           actions: [
             TextButton(
@@ -314,7 +340,9 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'discard'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.expense),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.of(ctx).expense,
+              ),
               child: const Text('不保存'),
             ),
             FilledButton(
@@ -350,7 +378,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+    // 忽略长按重复事件（KeyRepeatEvent），防止按住 Enter 重复保存或误删多字符。
+    if (event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
 
@@ -476,6 +505,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
 
   /// 校验并保存当前表单；成功时返回落库的账单记录，失败返回 null。
   Future<TransactionRecord?> _saveRecord() async {
+    if (_isForceClosing || _isSaving) return null;
     final amount = _parseAmount();
     if (amount <= 0) {
       HapticFeedback.heavyImpact();
@@ -529,54 +559,73 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     final remarkText = _remarkController.text.trim();
     final remarkValue = remarkText.isNotEmpty ? remarkText : null;
 
-    if (widget.initialRecord != null) {
-      final updated = widget.initialRecord!.copyWith(
-        amount: amount,
-        type: _type,
-        categoryId: _selectedCategory!.id,
-        categoryName: _selectedCategory!.name,
-        name: name,
-        dateTime: recordTime,
-        remark: remarkValue,
-        clearRemark: remarkValue == null,
-      );
-      await txProvider.updateTransaction(updated);
-      return updated;
-    } else {
-      final recurringProvider = _enableRecurring
-          ? context.read<RecurringRuleProvider>()
-          : null;
-      final record = await txProvider.addTransaction(
-        amount: amount,
-        type: _type,
-        categoryId: _selectedCategory!.id,
-        categoryName: _selectedCategory!.name,
-        name: name,
-        dateTime: recordTime,
-        remark: remarkValue,
-      );
-      if (_enableRecurring) {
-        // 以本次记录的日期作为扣款日创建自动续费规则；失败不影响已保存的记录。
-        try {
-          await recurringProvider?.addRuleFromRecord(
-            name: record.name,
-            amount: record.amount,
-            type: record.type,
-            categoryId: record.categoryId,
-            categoryName: record.categoryName,
-            frequency: _recurringFrequency,
-            chargeDate: record.dateTime,
-            remark: record.remark,
-          );
-        } catch (e) {
-          debugPrint('Error creating recurring rule from record: $e');
+    _isSaving = true;
+    try {
+      if (widget.initialRecord != null) {
+        final updated = widget.initialRecord!.copyWith(
+          amount: amount,
+          type: _type,
+          categoryId: _selectedCategory!.id,
+          categoryName: _selectedCategory!.name,
+          name: name,
+          dateTime: recordTime,
+          remark: remarkValue,
+          clearRemark: remarkValue == null,
+        );
+        await txProvider.updateTransaction(updated);
+        return updated;
+      } else {
+        final recurringProvider = _enableRecurring
+            ? context.read<RecurringRuleProvider>()
+            : null;
+        final record = await txProvider.addTransaction(
+          amount: amount,
+          type: _type,
+          categoryId: _selectedCategory!.id,
+          categoryName: _selectedCategory!.name,
+          name: name,
+          dateTime: recordTime,
+          remark: remarkValue,
+        );
+        if (_enableRecurring) {
+          // 以本次记录的日期作为扣款日创建自动续费规则；失败不影响已保存的记录。
+          try {
+            await recurringProvider?.addRuleFromRecord(
+              name: record.name,
+              amount: record.amount,
+              type: record.type,
+              categoryId: record.categoryId,
+              categoryName: record.categoryName,
+              frequency: _recurringFrequency,
+              chargeDate: record.dateTime,
+              remark: record.remark,
+            );
+          } catch (e) {
+            debugPrint('Error creating recurring rule from record: $e');
+          }
         }
+        return record;
       }
-      return record;
+    } catch (e) {
+      // 写库失败时不退出页面，提示用户重试，已填内容保持不变。
+      debugPrint('Error saving record: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('保存失败，请重试'),
+            duration: Duration(milliseconds: 2000),
+          ),
+        );
+      }
+      return null;
+    } finally {
+      _isSaving = false;
     }
   }
 
   void _onDoneSave() async {
+    // 退出动画期间页面仍在树上，还能收到点击；此时不能再保存或再 pop。
+    if (_isForceClosing || _isSaving) return;
     final saved = await _saveRecord();
     if (saved != null && mounted) {
       _isForceClosing = true;
@@ -589,6 +638,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   }
 
   void _onSaveAndContinue() async {
+    if (_isForceClosing || _isSaving) return;
     final saved = await _saveRecord();
     if (saved != null && mounted) {
       _noticeTimer?.cancel();
@@ -598,6 +648,9 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       setState(() {
         _amountExpression = '0';
         _isInitialAmountState = false;
+        // 新的一笔默认记在“现在”，不沿用上一笔手动选的日期。
+        _selectedDateTime = DateTime.now();
+        _isCustomDateTime = false;
         _remarkController.clear();
         _cachedPresetCategoryId = null;
         _amountError = null;
@@ -676,6 +729,15 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     }
   }
 
+  void _openCategoryDetail(Category category) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => CategoryDetailScreen(category: category),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -716,9 +778,17 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       txProvider,
     );
 
+    final palette = AppColors.of(context);
+    // 文字/图标用前景色，「完成」键的实心底色另取一套，保证底色与白字对比度达标。
     final accentColor = _type == CategoryType.expense
-        ? AppColors.expense
-        : AppColors.income;
+        ? palette.expense
+        : palette.income;
+    final accentFillColor = _type == CategoryType.expense
+        ? palette.expenseFill
+        : palette.incomeFill;
+    final onAccentFillColor = _type == CategoryType.expense
+        ? palette.onExpenseFill
+        : palette.onIncomeFill;
 
     final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
 
@@ -732,6 +802,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(Icons.close_rounded),
+            tooltip: '关闭',
             onPressed: () => Navigator.maybePop(context),
           ),
           title: _buildTypeSegmentedToggle(),
@@ -759,6 +830,9 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
           onTap: () {
             if (_nameFocusNode.hasFocus || _remarkFocusNode.hasFocus) {
               FocusScope.of(context).unfocus();
+            }
+            // 无论之前焦点在输入框还是 ChoiceChip/Switch，点回页面后都恢复数字键盘监听。
+            if (!_keyboardFocusNode.hasPrimaryFocus) {
               _keyboardFocusNode.requestFocus();
             }
           },
@@ -797,12 +871,17 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                       NumericKeyboard(
                         amountText: _amountExpression,
                         accentColor: accentColor,
+                        accentFillColor: accentFillColor,
+                        onAccentFillColor: onAccentFillColor,
                         isEditing: widget.initialRecord != null,
                         isInitialState: _isInitialAmountState,
                         onChanged: (newVal) {
                           setState(() {
                             _amountExpression = newVal;
                             _isInitialAmountState = false;
+                            // 金额一旦重新输入，就清掉上一次“请输入有效金额”的提示。
+                            _amountError = null;
+                            _saveNotice = null;
                           });
                         },
                         onSave: _onDoneSave,
@@ -822,7 +901,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     final isExpense = _type == CategoryType.expense;
 
     return Container(
-      height: 40,
+      height: 44,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: Theme.of(context).brightness == Brightness.dark
@@ -833,10 +912,10 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _buildToggleItem('支出', isExpense, AppColors.expense, () {
+          _buildToggleItem('支出', isExpense, AppColors.of(context).expense, () {
             _onTypeChanged(CategoryType.expense);
           }),
-          _buildToggleItem('收入', !isExpense, AppColors.income, () {
+          _buildToggleItem('收入', !isExpense, AppColors.of(context).income, () {
             _onTypeChanged(CategoryType.income);
           }),
         ],
@@ -855,12 +934,16 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       button: true,
       selected: isSelected,
       label: label,
+      // 读屏用户双击「支出 / 收入」时能直接切换，而不是只听到标签却无法操作。
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
+          // 整块高度 ≥ 44，满足最小触控目标。
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
           decoration: BoxDecoration(
             color: isSelected ? activeColor : Colors.transparent,
             borderRadius: BorderRadius.circular(18),
@@ -961,7 +1044,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                               ? primaryColor
                               : (isDark
                                     ? AppColors.textSecondaryDark
-                                    : AppColors.textSecondary),
+                                    : AppColors.of(context).textSecondary),
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -977,7 +1060,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                                 ? primaryColor
                                 : (isDark
                                       ? AppColors.textPrimaryDark
-                                      : AppColors.textPrimary),
+                                      : AppColors.of(context).textPrimary),
                           ),
                         ),
                       ],
@@ -1019,7 +1102,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                           fontFeatures: const [FontFeature.tabularFigures()],
                           color: isDark
                               ? AppColors.textPrimaryDark
-                              : AppColors.textPrimary,
+                              : AppColors.of(context).textPrimary,
                           letterSpacing: -1,
                         ),
                       ),
@@ -1132,8 +1215,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                     });
                   },
                   child: SizedBox(
-                    width: 40,
-                    height: 40,
+                    width: 44,
+                    height: 44,
                     child: Icon(
                       _isCategoryGridExpanded
                           ? Icons.keyboard_arrow_up_rounded
@@ -1141,7 +1224,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                       size: 20,
                       color: isDark
                           ? AppColors.textSecondaryDark
-                          : AppColors.textSecondary,
+                          : AppColors.of(context).textSecondary,
                     ),
                   ),
                 ),
@@ -1159,6 +1242,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       button: true,
       selected: isSelected,
       label: cat.name,
+      onTap: () => _onCategorySelected(cat),
       excludeSemantics: true,
       child: GestureDetector(
         onTap: () => _onCategorySelected(cat),
@@ -1208,8 +1292,10 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                 color: isSelected
                     ? (isDark
                           ? AppColors.textPrimaryDark
-                          : AppColors.textPrimary)
-                    : AppColors.textSecondary,
+                          : AppColors.of(context).textPrimary)
+                    : (isDark
+                          ? AppColors.textSecondaryDark
+                          : AppColors.of(context).textSecondary),
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -1226,10 +1312,11 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     final day = _selectedDateTime.day;
     final month = _selectedDateTime.month;
     final scheduleText = _recurringFrequency == RecurringFrequency.monthly
- ? '每月 $day 日自动记一笔'
+        ? '每月 $day 日自动记一笔'
         : '每年 $month 月 $day 日自动记一笔';
 
     return Padding(
+      key: _recurringSectionKey,
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Container(
         key: const ValueKey('recurring_section'),
@@ -1245,51 +1332,55 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.autorenew_rounded,
-                  size: 20,
-                  color: _enableRecurring
-                      ? scheme.primary
-                      : (isDark
-                            ? AppColors.textTertiaryDark
-                            : AppColors.textTertiary),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '设为自动续费',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _enableRecurring
-                            ? scheduleText
-                            : '开启后每月或每年同一日期自动记账',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isDark
+            // 把标签与开关合并成一个读屏节点：朗读为“设为自动续费，开关”，点按即可切换。
+            MergeSemantics(
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.autorenew_rounded,
+                    size: 20,
+                    color: _enableRecurring
+                        ? scheme.primary
+                        : (isDark
                               ? AppColors.textTertiaryDark
-                              : AppColors.textTertiary,
-                        ),
-                      ),
-                    ],
+                              : AppColors.of(context).textTertiary),
                   ),
-                ),
-                Switch(
-                  key: const ValueKey('recurring_toggle'),
-                  value: _enableRecurring,
-                  activeThumbColor: scheme.primary,
-                  onChanged: (val) => setState(() => _enableRecurring = val),
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '设为自动续费',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _enableRecurring ? scheduleText : '开启后每月或每年同一日期自动记账',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark
+                                ? AppColors.textTertiaryDark
+                                : AppColors.of(context).textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    key: const ValueKey('recurring_toggle'),
+                    value: _enableRecurring,
+                    activeThumbColor: scheme.primary,
+                    onChanged: (val) {
+                      setState(() => _enableRecurring = val);
+                      if (val) _revealRecurringSection();
+                    },
+                  ),
+                ],
+              ),
             ),
             if (_enableRecurring)
               Padding(
@@ -1311,9 +1402,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                       ),
                     ],
                     selected: {_recurringFrequency},
-                    onSelectionChanged: (set) => setState(
-                      () => _recurringFrequency = set.first,
-                    ),
+                    onSelectionChanged: (set) =>
+                        setState(() => _recurringFrequency = set.first),
                   ),
                 ),
               ),
@@ -1321,6 +1411,20 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
         ),
       ),
     );
+  }
+
+  /// 开启自动续费后，把下方的周期选择滚入可视区（键盘弹出时它通常落在屏幕外）。
+  void _revealRecurringSection() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _recurringSectionKey.currentContext;
+      if (target == null || !mounted) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.15,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   Widget _buildNameAndRemarkSection(List<PresetItem> presets, bool isDark) {
@@ -1341,44 +1445,45 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                   fontWeight: FontWeight.w600,
                   color: isDark
                       ? AppColors.textSecondaryDark
-                      : AppColors.textSecondary,
+                      : AppColors.of(context).textSecondary,
                 ),
               ),
               if (_selectedCategory != null)
                 Semantics(
                   button: true,
                   label: '管理预设名称',
+                  excludeSemantics: true,
+                  onTap: () => _openCategoryDetail(_selectedCategory!),
                   child: GestureDetector(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => CategoryDetailScreen(
-                            category: _selectedCategory!,
-                          ),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _openCategoryDetail(_selectedCategory!),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 10, 4, 10),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.add_circle_outline_rounded,
+                              size: 14,
+                              color: isDark
+                                  ? AppColors.textSecondaryDark
+                                  : AppColors.of(context).textSecondary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '管理预设',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.of(context).textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.add_circle_outline_rounded,
-                          size: 13,
-                          color: isDark
-                              ? AppColors.textSecondaryDark
-                              : AppColors.textSecondary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '管理预设',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isDark
-                                ? AppColors.textSecondaryDark
-                                : AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -1407,7 +1512,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                           ? scheme.onPrimary
                           : (isDark
                                 ? AppColors.textPrimaryDark
-                                : AppColors.textPrimary),
+                                : AppColors.of(context).textPrimary),
                       fontWeight: isSelected
                           ? FontWeight.w600
                           : FontWeight.w400,
@@ -1439,105 +1544,99 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
           const SizedBox(height: 14),
 
           // Custom Name Input Field
-          Semantics(
-            label: '记账名称',
-            child: TextField(
-              controller: _nameController,
-              focusNode: _nameFocusNode,
-              textInputAction: TextInputAction.next,
-              onChanged: (text) {
-                setState(() {
-                  _isCustomNameActive = true;
-                });
-              },
-              onSubmitted: (_) {
-                _remarkFocusNode.requestFocus();
-              },
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: '自定义名称 (如：生椰拿铁 / 打车回学校)',
-                hintStyle: TextStyle(
-                  fontSize: 13,
-                  color: isDark
-                      ? AppColors.textTertiaryDark
-                      : AppColors.textTertiary,
-                ),
-                prefixIcon: const Icon(Icons.edit_outlined, size: 18),
-                suffixIcon: _nameController.text.isNotEmpty
-                    ? IconButton(
-                        tooltip: '清空名称',
-                        icon: const Icon(Icons.clear, size: 16),
-                        onPressed: () {
-                          setState(() {
-                            _nameController.clear();
-                          });
-                        },
-                      )
-                    : null,
-                filled: true,
-                fillColor: isDark
-                    ? AppColors.surfaceMutedDark
-                    : AppColors.surfaceMutedLight,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
+          TextField(
+            controller: _nameController,
+            focusNode: _nameFocusNode,
+            textInputAction: TextInputAction.next,
+            onChanged: (text) {
+              setState(() => _isCustomNameActive = true);
+            },
+            onSubmitted: (_) {
+              _remarkFocusNode.requestFocus();
+            },
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: '名称',
+              hintText: '自定义名称 (如：生椰拿铁 / 打车回学校)',
+              hintStyle: TextStyle(
+                fontSize: 13,
+                color: isDark
+                    ? AppColors.textTertiaryDark
+                    : AppColors.of(context).textTertiary,
+              ),
+              prefixIcon: const Icon(Icons.edit_outlined, size: 18),
+              suffixIcon: _nameController.text.isNotEmpty
+                  ? IconButton(
+                      tooltip: '清空名称',
+                      icon: const Icon(Icons.clear, size: 16),
+                      onPressed: () {
+                        setState(() {
+                          _nameController.clear();
+                        });
+                      },
+                    )
+                  : null,
+              filled: true,
+              fillColor: isDark
+                  ? AppColors.surfaceMutedDark
+                  : AppColors.surfaceMutedLight,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
               ),
             ),
           ),
           const SizedBox(height: 10),
 
           // Optional Remark Input Field
-          Semantics(
-            label: '备注（选填）',
-            child: TextField(
-              controller: _remarkController,
-              focusNode: _remarkFocusNode,
-              textInputAction: TextInputAction.done,
-              onChanged: (text) {
-                setState(() {});
-              },
-              onSubmitted: (_) {
-                FocusScope.of(context).unfocus();
-                _keyboardFocusNode.requestFocus();
-              },
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: '添加备注 (选填)...',
-                hintStyle: TextStyle(
-                  fontSize: 13,
-                  color: isDark
-                      ? AppColors.textTertiaryDark
-                      : AppColors.textTertiary,
-                ),
-                prefixIcon: const Icon(Icons.notes_rounded, size: 18),
-                suffixIcon: _remarkController.text.isNotEmpty
-                    ? IconButton(
-                        tooltip: '清空备注',
-                        icon: const Icon(Icons.clear, size: 16),
-                        onPressed: () {
-                          setState(() {
-                            _remarkController.clear();
-                          });
-                        },
-                      )
-                    : null,
-                filled: true,
-                fillColor: isDark
-                    ? AppColors.surfaceMutedDark
-                    : AppColors.surfaceMutedLight,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
+          TextField(
+            controller: _remarkController,
+            focusNode: _remarkFocusNode,
+            textInputAction: TextInputAction.done,
+            onChanged: (text) {
+              setState(() {});
+            },
+            onSubmitted: (_) {
+              FocusScope.of(context).unfocus();
+              _keyboardFocusNode.requestFocus();
+            },
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: '备注',
+              hintText: '添加备注 (选填)...',
+              hintStyle: TextStyle(
+                fontSize: 13,
+                color: isDark
+                    ? AppColors.textTertiaryDark
+                    : AppColors.of(context).textTertiary,
+              ),
+              prefixIcon: const Icon(Icons.notes_rounded, size: 18),
+              suffixIcon: _remarkController.text.isNotEmpty
+                  ? IconButton(
+                      tooltip: '清空备注',
+                      icon: const Icon(Icons.clear, size: 16),
+                      onPressed: () {
+                        setState(() {
+                          _remarkController.clear();
+                        });
+                      },
+                    )
+                  : null,
+              filled: true,
+              fillColor: isDark
+                  ? AppColors.surfaceMutedDark
+                  : AppColors.surfaceMutedLight,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
               ),
             ),
           ),

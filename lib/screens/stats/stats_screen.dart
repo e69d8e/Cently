@@ -73,8 +73,7 @@ class _StatsScreenState extends State<StatsScreen>
             child: SegmentedButton<StatsScope>(
               showSelectedIcon: false,
               style: const ButtonStyle(
-                minimumSize: WidgetStatePropertyAll(Size(0, 38)),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                minimumSize: WidgetStatePropertyAll(Size(0, 44)),
               ),
               segments: const [
                 ButtonSegment(
@@ -109,6 +108,13 @@ class _StatsScreenState extends State<StatsScreen>
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: _StatsOverviewCard(
               scope: scope,
+              isCurrentPeriod:
+                  scope == StatsScope.all ||
+                  (scope == StatsScope.month &&
+                      txProvider.selectedMonth.year == DateTime.now().year &&
+                      txProvider.selectedMonth.month == DateTime.now().month) ||
+                  (scope == StatsScope.year &&
+                      txProvider.statsYear == DateTime.now().year),
               totalIncome: txProvider.statsTotalIncome,
               totalExpense: txProvider.statsTotalExpense,
               netBalance: txProvider.statsNetBalance,
@@ -153,10 +159,7 @@ class _StatsScreenState extends State<StatsScreen>
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             child: Text(
               '${txProvider.statsYear}年',
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 18,
-              ),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
             ),
           ),
           IconButton(
@@ -233,11 +236,20 @@ class _StatsScreenState extends State<StatsScreen>
     final totalAmount = type == CategoryType.expense
         ? txProvider.statsTotalExpense
         : txProvider.statsTotalIncome;
+    final now = DateTime.now();
+    final isCurrentPeriod =
+        scope == StatsScope.all ||
+        (scope == StatsScope.month &&
+            txProvider.selectedMonth.year == now.year &&
+            txProvider.selectedMonth.month == now.month) ||
+        (scope == StatsScope.year && txProvider.statsYear == now.year);
 
     if (stats.isEmpty || totalAmount <= 0) {
       final String subtitle = switch (scope) {
-        StatsScope.month => '本月还没有${type.displayName}记录',
-        StatsScope.year => '本年还没有${type.displayName}记录',
+        StatsScope.month =>
+          '${isCurrentPeriod ? '本月' : '当月'}还没有${type.displayName}记录',
+        StatsScope.year =>
+          '${isCurrentPeriod ? '本年' : '当年'}还没有${type.displayName}记录',
         StatsScope.all => '还没有${type.displayName}记录',
       };
       return EmptyState(
@@ -274,7 +286,9 @@ class _StatsScreenState extends State<StatsScreen>
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
-            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimary,
+            color: isDark
+                ? AppColors.textPrimaryDark
+                : AppColors.of(context).textPrimary,
           ),
         ),
         const SizedBox(height: 10),
@@ -294,7 +308,9 @@ class _StatsScreenState extends State<StatsScreen>
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
-              color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimary,
+              color: isDark
+                  ? AppColors.textPrimaryDark
+                  : AppColors.of(context).textPrimary,
             ),
           ),
           const SizedBox(height: 10),
@@ -308,6 +324,7 @@ class _StatsScreenState extends State<StatsScreen>
 
 class _StatsOverviewCard extends StatelessWidget {
   final StatsScope scope;
+  final bool isCurrentPeriod;
   final double totalIncome;
   final double totalExpense;
   final double netBalance;
@@ -315,6 +332,7 @@ class _StatsOverviewCard extends StatelessWidget {
 
   const _StatsOverviewCard({
     required this.scope,
+    required this.isCurrentPeriod,
     required this.totalIncome,
     required this.totalExpense,
     required this.netBalance,
@@ -322,29 +340,30 @@ class _StatsOverviewCard extends StatelessWidget {
   });
 
   String get _incomeLabel => switch (scope) {
-    StatsScope.month => '本月收入',
-    StatsScope.year => '年度总收入',
+    StatsScope.month => isCurrentPeriod ? '本月收入' : '当月收入',
+    StatsScope.year => isCurrentPeriod ? '年度总收入' : '当年总收入',
     StatsScope.all => '总收入',
   };
 
   String get _expenseLabel => switch (scope) {
-    StatsScope.month => '本月支出',
-    StatsScope.year => '年度总支出',
+    StatsScope.month => isCurrentPeriod ? '本月支出' : '当月支出',
+    StatsScope.year => isCurrentPeriod ? '年度总支出' : '当年总支出',
     StatsScope.all => '总支出',
   };
 
   String get _netLabel {
     final isSurplus = netBalance >= 0;
     return switch (scope) {
-      StatsScope.month => isSurplus ? '本月盈余' : '本月净支出',
-      StatsScope.year => isSurplus ? '年度总盈余' : '年度总净支出',
+      StatsScope.month =>
+        '${isCurrentPeriod ? '本月' : '当月'}${isSurplus ? '盈余' : '净支出'}',
+      StatsScope.year =>
+        '${isCurrentPeriod ? '年度' : '当年'}总${isSurplus ? '盈余' : '净支出'}',
       StatsScope.all => isSurplus ? '总盈余' : '总净支出',
     };
   }
 
-  Color _labelColor() => isDark
-      ? AppColors.textSecondaryDark
-      : AppColors.textSecondary;
+  Color _labelColor() =>
+      isDark ? AppColors.textSecondaryDark : AppColors.textSecondary;
 
   @override
   Widget build(BuildContext context) {
@@ -368,27 +387,15 @@ class _StatsOverviewCard extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: _buildMetric(
-                _incomeLabel,
-                totalIncome,
-                incomeColor,
-              ),
+              child: _buildMetric(_incomeLabel, totalIncome, incomeColor),
             ),
             Container(width: 1, height: 32, color: dividerColor),
             Expanded(
-              child: _buildMetric(
-                _expenseLabel,
-                totalExpense,
-                expenseColor,
-              ),
+              child: _buildMetric(_expenseLabel, totalExpense, expenseColor),
             ),
             Container(width: 1, height: 32, color: dividerColor),
             Expanded(
-              child: _buildMetric(
-                _netLabel,
-                netBalance.abs(),
-                netColor,
-              ),
+              child: _buildMetric(_netLabel, netBalance.abs(), netColor),
             ),
           ],
         ),
@@ -464,63 +471,77 @@ class _StatsSummaryBanner extends StatelessWidget {
           ),
         ),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _totalLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondary,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _totalLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark
+                          ? AppColors.textSecondaryDark
+                          : AppColors.of(context).textSecondary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  CurrencyFormat.format(totalAmount),
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: type == CategoryType.expense
-                        ? (isDark
-                              ? AppColors.textPrimaryDark
-                              : AppColors.textPrimary)
-                        : (isDark
-                              ? AppColors.incomeTextDark
-                              : AppColors.incomeText),
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      CurrencyFormat.format(totalAmount),
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: type == CategoryType.expense
+                            ? (isDark
+                                  ? AppColors.textPrimaryDark
+                                  : AppColors.of(context).textPrimary)
+                            : (isDark
+                                  ? AppColors.incomeTextDark
+                                  : AppColors.incomeText),
+                      ),
+                      maxLines: 1,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '日均${type.displayName}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondary,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '日均${type.displayName}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark
+                          ? AppColors.textSecondaryDark
+                          : AppColors.of(context).textSecondary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  CurrencyFormat.format(dailyAvg),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondary,
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      CurrencyFormat.format(dailyAvg),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: isDark
+                            ? AppColors.textSecondaryDark
+                            : AppColors.of(context).textSecondary,
+                      ),
+                      maxLines: 1,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -640,6 +661,8 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
               final item = widget.stats[idx];
               final cat = widget.catProvider.getCategoryById(item.categoryId);
               final color = cat?.color ?? AppColors.primary;
+              // 分类色直接作文字时对比度不足，改用主题适配的前景色。
+              final ink = AppColors.categoryInk(color, isDark: isDark);
               final percentStr = (item.percentage * 100).toStringAsFixed(1);
               final isSelected = idx == _touchedIndex;
 
@@ -659,9 +682,21 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                   '${item.categoryName}，${item.count}笔记录，'
                   '${CurrencyFormat.format(item.amount)}，占比$percentStr%';
 
+              // 点按与读屏激活动作共用同一段逻辑：跳到「明细」并聚焦该分类。
+              void openCategoryRecords() {
+                HapticFeedback.selectionClick();
+                final txProvider = Provider.of<TransactionProvider>(
+                  context,
+                  listen: false,
+                );
+                txProvider.focusCategory(item.categoryId);
+                MainNavigationScreen.switchToTab(context, 0);
+              }
+
               return Semantics(
                 button: true,
                 label: semanticLabel,
+                onTap: openCategoryRecords,
                 excludeSemantics: true,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
@@ -672,15 +707,7 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                     borderRadius: BorderRadius.circular(12),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        final txProvider = Provider.of<TransactionProvider>(
-                          context,
-                          listen: false,
-                        );
-                        txProvider.focusCategory(item.categoryId);
-                        MainNavigationScreen.switchToTab(context, 0);
-                      },
+                      onTap: openCategoryRecords,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -706,7 +733,8 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                                       ? rankColor
                                       : (isDark
                                             ? AppColors.textTertiaryDark
-                                            : AppColors.textTertiary),
+                                            : AppColors.of(context)
+                                                  .textTertiary),
                                 ),
                               ),
                             ),
@@ -723,27 +751,37 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(
-                                        item.categoryName,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
+                                      Expanded(
+                                        child: Text(
+                                          item.categoryName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                          ),
                                         ),
                                       ),
-                                      Text(
-                                        CurrencyFormat.format(item.amount),
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                          color: isSelected ? color : null,
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerRight,
+                                          child: Text(
+                                            CurrencyFormat.format(item.amount),
+                                            maxLines: 1,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                              color: isSelected ? ink : null,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -762,7 +800,8 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                                           ],
                                           color: isDark
                                               ? AppColors.textTertiaryDark
-                                              : AppColors.textTertiary,
+                                              : AppColors.of(context)
+                                                    .textTertiary,
                                         ),
                                       ),
                                       Text(
@@ -773,7 +812,7 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                                           fontFeatures: const [
                                             FontFeature.tabularFigures(),
                                           ],
-                                          color: color,
+                                          color: ink,
                                         ),
                                       ),
                                     ],
@@ -783,11 +822,12 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                                     borderRadius: BorderRadius.circular(4),
                                     child: LinearProgressIndicator(
                                       value: item.percentage.clamp(0.0, 1.0),
-                                      backgroundColor: isDark
-                                          ? AppColors.surfaceMutedDark
-                                          : AppColors.surfaceMutedLight,
+                                      // 轨道用分类色的淡色，深浅色下都能与进度条区分。
+                                      backgroundColor: color.withValues(
+                                        alpha: isDark ? 0.3 : 0.14,
+                                      ),
                                       valueColor: AlwaysStoppedAnimation<Color>(
-                                        color,
+                                        ink,
                                       ),
                                       minHeight: 5,
                                     ),
@@ -801,7 +841,7 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                               size: 14,
                               color: isDark
                                   ? AppColors.textTertiaryDark
-                                  : AppColors.textTertiary,
+                                  : AppColors.of(context).textTertiary,
                             ),
                           ],
                         ),
@@ -825,6 +865,8 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
       final selected = widget.stats[_touchedIndex];
       final cat = widget.catProvider.getCategoryById(selected.categoryId);
       final color = cat?.color ?? AppColors.primary;
+      // 分类色直接作文字时对比度不足，改用主题适配的前景色。
+      final ink = AppColors.categoryInk(color, isDark: isDark);
       final percentStr = (selected.percentage * 100).toStringAsFixed(1);
 
       content = Column(
@@ -836,7 +878,9 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimary,
+              color: isDark
+                  ? AppColors.textPrimaryDark
+                  : AppColors.of(context).textPrimary,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -848,7 +892,7 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
               fontSize: 13,
               fontWeight: FontWeight.w700,
               fontFeatures: const [FontFeature.tabularFigures()],
-              color: color,
+              color: ink,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -862,7 +906,7 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
               fontFeatures: const [FontFeature.tabularFigures()],
               color: isDark
                   ? AppColors.textTertiaryDark
-                  : AppColors.textTertiary,
+                  : AppColors.of(context).textTertiary,
             ),
           ),
         ],
@@ -878,7 +922,7 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
               fontSize: 11,
               color: isDark
                   ? AppColors.textSecondaryDark
-                  : AppColors.textSecondary,
+                  : AppColors.of(context).textSecondary,
             ),
           ),
           const SizedBox(height: 2),
@@ -892,7 +936,7 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
                 fontFeatures: const [FontFeature.tabularFigures()],
                 color: isDark
                     ? AppColors.textPrimaryDark
-                    : AppColors.textPrimary,
+                    : AppColors.of(context).textPrimary,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -905,39 +949,53 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
               fontSize: 10,
               color: isDark
                   ? AppColors.textTertiaryDark
-                  : AppColors.textTertiary,
+                  : AppColors.of(context).textTertiary,
             ),
           ),
         ],
       );
     }
 
-    return GestureDetector(
-      onTap: () {
-        if (_touchedIndex != -1) {
-          HapticFeedback.selectionClick();
-          setState(() {
-            _touchedIndex = -1;
-          });
-        }
-      },
-      child: Container(
-        width: 96,
-        height: 96,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-              blurRadius: 6,
-            ),
-          ],
-        ),
-        alignment: Alignment.center,
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 200),
-          child: content,
+    return Semantics(
+      button: _touchedIndex != -1,
+      label: _touchedIndex != -1 ? '取消分类选中' : null,
+      onTap: _touchedIndex != -1
+          ? () {
+              HapticFeedback.selectionClick();
+              setState(() {
+                _touchedIndex = -1;
+              });
+            }
+          : null,
+      child: GestureDetector(
+        onTap: _touchedIndex != -1
+            ? () {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  _touchedIndex = -1;
+                });
+              }
+            : null,
+        child: Container(
+          width: 96,
+          height: 96,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+                blurRadius: 6,
+              ),
+            ],
+          ),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(8),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: FittedBox(fit: BoxFit.scaleDown, child: content),
+          ),
         ),
       ),
     );
@@ -949,11 +1007,10 @@ class _CategoryBreakdownCardState extends State<_CategoryBreakdownCard> {
       final isTouched = i == _touchedIndex;
       final cat = widget.catProvider.getCategoryById(item.categoryId);
       final color = cat?.color ?? AppColors.primary;
-
       final radius = isTouched ? 34.0 : 26.0;
 
       return PieChartSectionData(
-        color: color,
+        color: AppColors.categoryInk(color, isDark: widget.isDark),
         value: item.amount,
         title: '',
         showTitle: false,
@@ -1006,26 +1063,31 @@ class _TopItemsCard extends StatelessWidget {
                           : AppColors.surfaceMutedLight)));
     final rankTextCol = idx < 3
         ? (isDark ? Colors.black87 : Colors.white)
-        : (isDark ? AppColors.textTertiaryDark : AppColors.textTertiary);
+        : (isDark
+              ? AppColors.textTertiaryDark
+              : AppColors.of(context).textTertiary);
     final semanticLabel =
         '${item.name}，${item.categoryName}，共${item.count}次，'
         '${CurrencyFormat.format(item.amount)}';
 
+    // 点按与读屏激活动作共用同一段逻辑：跳到「明细」并按项目名称搜索。
+    void openItemRecords() {
+      HapticFeedback.selectionClick();
+      final txProvider = Provider.of<TransactionProvider>(
+        context,
+        listen: false,
+      );
+      txProvider.focusSearch(item.name);
+      MainNavigationScreen.switchToTab(context, 0);
+    }
+
     return Semantics(
       button: true,
       label: semanticLabel,
+      onTap: openItemRecords,
       excludeSemantics: true,
       child: InkWell(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          // 跳转到「明细」Tab 并以项目名称发起搜索，快速回看该项目的每一笔记录
-          final txProvider = Provider.of<TransactionProvider>(
-            context,
-            listen: false,
-          );
-          txProvider.focusSearch(item.name);
-          MainNavigationScreen.switchToTab(context, 0);
-        },
+        onTap: openItemRecords,
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
@@ -1069,7 +1131,7 @@ class _TopItemsCard extends StatelessWidget {
                         fontFeatures: const [FontFeature.tabularFigures()],
                         color: isDark
                             ? AppColors.textTertiaryDark
-                            : AppColors.textTertiary,
+                            : AppColors.of(context).textTertiary,
                       ),
                     ),
                   ],
@@ -1089,7 +1151,7 @@ class _TopItemsCard extends StatelessWidget {
                 size: 16,
                 color: isDark
                     ? AppColors.textTertiaryDark
-                    : AppColors.textTertiary,
+                    : AppColors.of(context).textTertiary,
               ),
             ],
           ),

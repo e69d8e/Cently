@@ -381,7 +381,7 @@ class TransactionProvider extends ChangeNotifier {
       final charges = await RecurringRuleEngine.processDueRules(now: now);
       if (charges.isNotEmpty) {
         _recurringNotice = charges.length == 1
- ? '已自动记录续费：${charges.first.ruleName}'
+            ? '已自动记录续费：${charges.first.ruleName}'
             : '已自动记录 ${charges.length} 笔续费';
         return charges.length;
       }
@@ -707,10 +707,22 @@ class TransactionProvider extends ChangeNotifier {
     await loadCurrentMonth();
   }
 
-  /// Permanently deletes a single transaction
+  /// Permanently deletes a single transaction.
+  ///
+  /// 用于回收站彻底删除和“撤销刚才的记账”：除了回收站列表，还要把它从当前月明细
+  /// 与统计范围里同步移除，否则列表与合计会继续显示这条已不存在的记录，
+  /// 直到下一次整体重载。
   Future<void> permanentlyDeleteTransaction(String id) async {
     await _db.permanentlyDeleteTransaction(id);
     _deletedRecords.removeWhere((r) => r.id == id);
+    if (_monthRecords.any((r) => r.id == id)) {
+      _monthRecords.removeWhere((r) => r.id == id);
+      _recomputeDerivedState();
+    }
+    if (_statsRangeRecords.any((r) => r.id == id)) {
+      _statsRangeRecords.removeWhere((r) => r.id == id);
+      _recomputeRangeStats();
+    }
     notifyListeners();
   }
 
@@ -767,9 +779,11 @@ class TransactionProvider extends ChangeNotifier {
       case StatsScope.month:
         return DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0).day;
       case StatsScope.year:
-        return DateTime(_statsYear + 1, 1, 1)
-            .difference(DateTime(_statsYear, 1, 1))
-            .inDays;
+        return DateTime(
+          _statsYear + 1,
+          1,
+          1,
+        ).difference(DateTime(_statsYear, 1, 1)).inDays;
       case StatsScope.all:
         if (_statsRangeRecords.isEmpty) return 1;
         DateTime? earliest;
@@ -951,7 +965,7 @@ class TransactionProvider extends ChangeNotifier {
 
     final data = {
       'app': 'Cently',
-      'version': '1.0.8',
+      'version': '1.0.9',
       'exportTime': DateTime.now().toIso8601String(),
       'exportScope': month == null ? 'all' : 'month',
       if (month != null)
